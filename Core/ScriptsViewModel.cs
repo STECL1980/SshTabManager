@@ -7,6 +7,10 @@ public interface IScriptDialogs
 {
     bool EditScript(ScriptItem item, string title);
     bool Confirm(string message);
+    /// <summary>Lets the user tick the sessions; false if cancelled.</summary>
+    bool AskTargets(string scriptName, TargetSelection selection);
+    /// <summary>Shows what will run where (for scripts marked "ask before running").</summary>
+    bool ConfirmRun(string scriptName, string preview);
     void Warn(string message);
     /// <summary>Asks for the {{?Label}} values; null if cancelled.</summary>
     IReadOnlyDictionary<string, string>? AskValues(string scriptName, IReadOnlyList<string> labels);
@@ -31,6 +35,7 @@ public sealed class ScriptsViewModel : Observable
     private readonly Func<IReadOnlyList<IScriptTarget>> _running;
     private ScriptItem? _selected;
     private string _status = "";
+    private string _search = "";
 
     /// <param name="active">The session in the visible tab, or null if it is not running.</param>
     /// <param name="running">All sessions that are still running.</param>
@@ -48,7 +53,7 @@ public sealed class ScriptsViewModel : Observable
         EditCommand = new(Edit, () => Selected is not null);
         DeleteCommand = new(Delete, () => Selected is not null);
         RunActiveCommand = new(RunActive, () => Selected is not null);
-        RunAllCommand = new(RunAll, () => Selected is not null);
+        RunSelectedCommand = new(RunSelected, () => Selected is not null);
         ImportCommand = new(Import);
         ExportCommand = new(Export, () => Items.Count > 0);
     }
@@ -59,10 +64,28 @@ public sealed class ScriptsViewModel : Observable
     public RelayCommand EditCommand { get; }
     public RelayCommand DeleteCommand { get; }
     public RelayCommand RunActiveCommand { get; }
-    public RelayCommand RunAllCommand { get; }
+    public RelayCommand RunSelectedCommand { get; }
     public RelayCommand ImportCommand { get; }
     public RelayCommand ExportCommand { get; }
     public string Status { get => _status; set { _status = value; Raise(); } }
+
+    /// <summary>The view has to filter its list again.</summary>
+    public event Action? FilterChanged;
+
+    public string Search
+    {
+        get => _search;
+        set
+        {
+            _search = value ?? "";
+            Raise();
+            // A hidden script must not stay selected: the run buttons would act on it.
+            if (Selected is { } selected && !Matches(selected)) Selected = null;
+            FilterChanged?.Invoke();
+        }
+    }
+
+    public bool Matches(ScriptItem item) => item.Matches(Search);
 
     public ScriptItem? Selected
     {
@@ -71,7 +94,7 @@ public sealed class ScriptsViewModel : Observable
         {
             _selected = value;
             Raise();
-            EditCommand.Refresh(); DeleteCommand.Refresh(); RunActiveCommand.Refresh(); RunAllCommand.Refresh();
+            EditCommand.Refresh(); DeleteCommand.Refresh(); RunActiveCommand.Refresh(); RunSelectedCommand.Refresh();
         }
     }
 
@@ -80,6 +103,7 @@ public sealed class ScriptsViewModel : Observable
         var item = new ScriptItem();
         if (!_dialogs.EditScript(item, "New script")) return;
         Items.Add(item);
+        if (!Matches(item)) Search = "";
         Selected = item;
         Save();
     }
@@ -91,6 +115,7 @@ public sealed class ScriptsViewModel : Observable
         if (!_dialogs.EditScript(copy, "Edit script")) return;
         var index = Items.IndexOf(current);
         if (index < 0) return;
+        if (!Matches(copy)) Search = "";
         Items[index] = copy; // a new object, so that the list shows the changes
         Selected = copy;
         Save();
@@ -108,18 +133,20 @@ public sealed class ScriptsViewModel : Observable
     {
         if (Selected is not { } script) return;
         if (_active() is not { } target) { Status = "No running session in the active tab."; return; }
-        Send(script, [target], confirm: false);
+        Send(script, [target]);
     }
 
-    private void RunAll()
+    private void RunSelected()
     {
         if (Selected is not { } script) return;
-        var targets = _running();
-        if (targets.Count == 0) { Status = "No running session."; return; }
-        Send(script, targets, confirm: true);
+        var running = _running();
+        if (running.Count == 0) { Status = "No running session."; return; }
+        var selection = new TargetSelection(running);
+        if (!_dialogs.AskTargets(script.Name, selection) || !selection.HasSelection) return;
+        Send(script, selection.Selected);
     }
 
-    private void Send(ScriptItem script, IReadOnlyList<IScriptTarget> targets, bool confirm)
+    private void Send(ScriptItem script, IReadOnlyList<IScriptTarget> targets)
     {
         var text = ScriptText.Clean(script.Text);
         if (string.IsNullOrWhiteSpace(text)) return;
@@ -132,21 +159,18 @@ public sealed class ScriptsViewModel : Observable
             answers = given;
         }
 
-        if (confirm)
-        {
-            var list = string.Join("\n", targets.Select(t => "• " + t.Title));
-            if (!_dialogs.Confirm($"Run '{script.Name}' in {targets.Count} session(s)?\n\n{list}")) return;
-        }
-
         // Everything is prepared before the first send: either all sessions get the script or none.
         List<(IScriptTarget Target, string Text)> prepared;
         try
         {
-            prepared = targets.Where(t => t.CanRun)
+            prepared = targets
                 .Select(t => (t, ScriptText.Clean(ScriptPlaceholders.Expand(text, t.Connection, answers)))).ToList();
         }
         catch (ArgumentException ex) { _dialogs.Warn(ex.Message); return; }
 
+        if (script.Confirm && !_dialogs.ConfirmRun(script.Name, Preview(prepared))) return;
+
+        prepared.RemoveAll(p => !p.Target.CanRun); // may have ended while a dialog was open
         if (prepared.Count == 0) { Status = "The session has ended. Nothing was sent."; return; }
         Status = prepared.Count == 1
             ? $"Sent '{script.Name}' to {prepared[0].Target.Title}."
@@ -154,12 +178,18 @@ public sealed class ScriptsViewModel : Observable
         foreach (var (target, expanded) in prepared) target.Run(expanded);
     }
 
+    // The same text is shown once; texts that differ (placeholders) are shown per session.
+    private static string Preview(IReadOnlyList<(IScriptTarget Target, string Text)> prepared) =>
+        string.Join("\n\n", prepared.GroupBy(p => p.Text)
+            .Select(g => $"── {string.Join(", ", g.Select(p => p.Target.Title))} ──\n{g.Key}"));
+
     private void Import()
     {
         if (_dialogs.AskScriptImportPath() is not { } path) return;
         try
         {
             var (added, duplicates, invalid) = ScriptTransfer.Merge(Items, ScriptTransfer.Read(path));
+            if (added.Count > 0) Search = "";
             foreach (var item in added) Items.Add(item);
             if (added.Count > 0 && !Save()) return;
             Status = $"Imported {added.Count} script(s), {duplicates} duplicate(s), {invalid} invalid." +

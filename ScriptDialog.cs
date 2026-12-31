@@ -10,6 +10,8 @@ public sealed class ScriptDialog : Window
 {
     private readonly TextBox _name, _text;
     private readonly string _originalName, _originalText;
+    private readonly CheckBox _confirm;
+    private readonly bool _originalConfirm;
 
     public ScriptDialog(ScriptItem item, string title)
     {
@@ -28,6 +30,8 @@ public sealed class ScriptDialog : Window
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
+        _confirm = new CheckBox { Content = "Ask before running", IsChecked = item.Confirm, Margin = new Thickness(0, 8, 0, 0) };
+        _originalConfirm = item.Confirm;
         _originalName = _name.Text;
         _originalText = _text.Text;
 
@@ -48,6 +52,7 @@ public sealed class ScriptDialog : Window
             }
             item.Name = name;
             item.Text = script;
+            item.Confirm = _confirm.IsChecked == true;
             DialogResult = true;
         };
         var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 90, Margin = new Thickness(3) };
@@ -63,7 +68,9 @@ public sealed class ScriptDialog : Window
         DockPanel.SetDock(top, Dock.Top);
         DockPanel.SetDock(buttons, Dock.Bottom);
         panel.Children.Add(top);
+        DockPanel.SetDock(_confirm, Dock.Bottom);
         panel.Children.Add(buttons);
+        panel.Children.Add(_confirm);
         panel.Children.Add(_text);
         Content = panel;
         Loaded += (_, _) => (item.Name.Length == 0 ? _name : _text).Focus();
@@ -72,7 +79,8 @@ public sealed class ScriptDialog : Window
     // Esc or the close button must not silently throw away a longer script.
     protected override void OnClosing(CancelEventArgs e)
     {
-        if (DialogResult != true && (_name.Text != _originalName || _text.Text != _originalText))
+        var changed = _name.Text != _originalName || _text.Text != _originalText || _confirm.IsChecked != _originalConfirm;
+        if (DialogResult != true && changed)
             e.Cancel = !MessageWindow.Show(this, "Discard your changes?", "Confirm", question: true);
         base.OnClosing(e);
     }

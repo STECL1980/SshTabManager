@@ -9,6 +9,8 @@ public sealed class ScriptItem
 
     public string Name { get; set; } = "";
     public string Text { get; set; } = "";
+    /// <summary>Show what will run and where, and ask, before this script is sent.</summary>
+    public bool Confirm { get; set; }
 
     /// <summary>The first line that contains something, for the list.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -28,6 +30,10 @@ public sealed class ScriptItem
     }
 
     public override string ToString() => Name; // used by screen readers
+
+    public bool Matches(string search) =>
+        Name.Contains(search.Trim(), StringComparison.CurrentCultureIgnoreCase) ||
+        Text.Contains(search.Trim(), StringComparison.CurrentCultureIgnoreCase);
 
     public ScriptItem Clone() => (ScriptItem)MemberwiseClone();
 

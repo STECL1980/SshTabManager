@@ -17,7 +17,8 @@ public static class ScriptTransfer
         var temp = path + ".tmp";
         if (IsXml(path))
             new XDocument(new XElement(RootName, new XAttribute("version", 1),
-                scripts.Select(s => new XElement("Script", new XAttribute("name", s.Name), ScriptText.Clean(s.Text))))).Save(temp);
+                scripts.Select(s => new XElement("Script", new XAttribute("name", s.Name),
+                    s.Confirm ? new XAttribute("confirm", true) : null, ScriptText.Clean(s.Text))))).Save(temp);
         else
             File.WriteAllText(temp, JsonSerializer.Serialize(new ScriptData { Scripts = scripts.ToList() }, Json));
         File.Move(temp, path, overwrite: true);
@@ -56,7 +57,7 @@ public static class ScriptTransfer
             }
             var unique = name;
             for (var i = 2; known.Any(k => k.Name == unique); i++) unique = $"{name} ({i})";
-            var item = new ScriptItem { Name = unique, Text = text };
+            var item = new ScriptItem { Name = unique, Text = text, Confirm = script!.Confirm };
             known.Add(item);
             added.Add(item);
         }
@@ -80,6 +81,8 @@ public static class ScriptTransfer
         var root = XDocument.Load(reader).Root;
         if (root?.Name.LocalName != RootName) throw new InvalidDataException("This is not a script export.");
         return root.Elements("Script")
-            .Select(x => new ScriptItem { Name = (string?)x.Attribute("name") ?? "", Text = x.Value }).ToList();
+            .Select(x => new ScriptItem { Name = (string?)x.Attribute("name") ?? "", Text = x.Value,
+                Confirm = string.Equals((string?)x.Attribute("confirm"), "true", StringComparison.OrdinalIgnoreCase)
+            }).ToList();
     }
 }

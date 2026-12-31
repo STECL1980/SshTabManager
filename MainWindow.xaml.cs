@@ -30,6 +30,9 @@ public partial class MainWindow : Window, IDialogService, IScriptDialogs
         ScriptPanel.DataContext = _scripts = new ScriptsViewModel(new ScriptStore(_paths.ScriptsFile), this,
             () => _tabs.Active is { IsRunning: true, View: TerminalView { CanRun: true } view } ? view : null,
             () => _tabs.Items.Where(t => t.IsRunning).Select(t => (TerminalView)t.View).Where(v => v.CanRun).ToList());
+        var scriptView = CollectionViewSource.GetDefaultView(_scripts.Items);
+        scriptView.Filter = item => _scripts.Matches((ScriptItem)item);
+        _scripts.FilterChanged += scriptView.Refresh;
         TabStrip.ItemsSource = _tabs.Items;
         TabStrip.SetBinding(System.Windows.Controls.Primitives.Selector.SelectedItemProperty,
             new Binding(nameof(SessionTabs.Active)) { Source = _tabs, Mode = BindingMode.TwoWay });
@@ -175,6 +178,12 @@ public partial class MainWindow : Window, IDialogService, IScriptDialogs
         return dialog.ShowDialog(this) == true ? dialog.FileName : null;
     }
 
+    public bool AskTargets(string scriptName, TargetSelection selection) =>
+        new TargetsDialog(scriptName, selection) { Owner = this }.ShowDialog() == true;
+
+    public bool ConfirmRun(string scriptName, string preview) =>
+        new RunConfirmDialog(scriptName, preview) { Owner = this }.ShowDialog() == true;
+
     public bool Confirm(string message) => MessageWindow.Show(this, message, "Confirm", question: true);
 
     public void Warn(string message) => MessageWindow.Show(this, message);
@@ -287,6 +296,8 @@ public partial class MainWindow : Window, IDialogService, IScriptDialogs
         }
     }
 
+    private void Info_Click(object sender, RoutedEventArgs e) => new InfoWindow { Owner = this }.ShowDialog();
+
     private void ToggleSidebar_Click(object sender, RoutedEventArgs e) => ToggleSidebar();
 
     private void ToggleSidebar()
@@ -332,9 +343,9 @@ public partial class MainWindow : Window, IDialogService, IScriptDialogs
         (_tabs.Active?.View as TerminalView)?.FocusTerminal();
     }
 
-    private void RunAll_Click(object sender, RoutedEventArgs e)
+    private void RunSelected_Click(object sender, RoutedEventArgs e)
     {
-        _scripts.RunAllCommand.Execute(null);
+        _scripts.RunSelectedCommand.Execute(null);
         (_tabs.Active?.View as TerminalView)?.FocusTerminal();
     }
 

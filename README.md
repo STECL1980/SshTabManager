@@ -2,7 +2,9 @@
   <img src="docs/logo.png" alt="SSH TabManager" width="420">
 </p>
 
-# SSH TabManager (0.18)
+# SSH TabManager (0.20)
+
+Source: [STECL1980/SshTabManager](https://github.com/STECL1980/SshTabManager/)
 
 WPF connection manager that runs Windows OpenSSH in a ConPTY and renders it with xterm.js in WebView2.
 Keyguard remains the key holder; no passwords or private keys are stored.
@@ -31,7 +33,11 @@ Ctrl+Tab / Ctrl+Shift+Tab: switch tabs, Ctrl+Shift+W: close tab, Ctrl+Shift+B: s
 ## Scripts
 The "Scripts" button above the tabs opens a list (name and first line; hover to see the script).
 Double-click or "Edit" opens a plain text editor. "Run in active session" sends the script to the visible tab;
-"Run in all sessions" asks first and sends it to every running session.
+"Run in selected sessions" opens a list where you tick single sessions, a connection folder (including its
+subfolders) or all of them; nothing is ticked at the start.
+The search box filters by name and script text.
+- "Ask before running" (in the editor) shows the finished text and the target sessions before this script is sent.
+  The application does not detect dangerous commands by itself.
 - Placeholders: `{{host}}`, `{{user}}`, `{{port}}`, `{{name}}` are taken from the connection of each session.
   `{{?Label}}` is asked before the run (same answer for all sessions) and inserted exactly as typed, so quote it
   in the script if it may contain spaces. Other braces such as `{{.Names}}` stay unchanged.

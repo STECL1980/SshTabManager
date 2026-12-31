@@ -1,0 +1,262 @@
+using System.Text;
+using SshTabManager;
+
+var failed = 0;
+var total = 0;
+void Check(string name, bool ok)
+{
+    total++;
+    if (!ok) failed++;
+    Console.WriteLine($"{(ok ? "PASS" : "FAIL")}  {name}");
+}
+
+// --- Windows command line quoting ---
+Check("plain argument stays unquoted", CommandLine.Quote(@"C:\keys\id") == @"C:\keys\id");
+Check("path with spaces", CommandLine.Quote(@"C:\my keys\id") == "\"C:\\my keys\\id\"");
+Check("trailing backslash is doubled", CommandLine.Quote(@"a b\") == "\"a b\\\\\"");
+Check("embedded quote is escaped", CommandLine.Quote("say \"hi\"") == "\"say \\\"hi\\\"\"");
+Check("empty argument", CommandLine.Quote("") == "\"\"");
+Check("split keeps quoted groups", CommandLine.Split("-i \"C:\\my keys\\id\" -v").SequenceEqual(["-i", @"C:\my keys\id", "-v"]));
+var threw = false;
+try { CommandLine.Split("-o \"oops"); } catch (FormatException) { threw = true; }
+Check("unterminated quote is rejected", threw);
+
+// --- ssh arguments ---
+var item = new ConnectionItem { Name = "web", Host = "srv.lan", User = "admin", Port = 2222 };
+var sshArgs = SshCommandBuilder.BuildArguments(item);
+Check("default argument list", string.Join('|', sshArgs) ==
+    "-p|2222|-o|IdentityAgent=//./pipe/keyguard-ssh-agent|-o|IdentitiesOnly=no|--|admin@srv.lan");
+item.IdentityAgent = @"\\.\pipe\keyguard-ssh-agent";
+Check("old backslash override is converted", SshCommandBuilder.BuildArguments(item)[3] == "IdentityAgent=//./pipe/keyguard-ssh-agent");
+item.IdentityAgent = null;
+item.UseKeyguardAgent = false;
+Check("agent can be switched off", !SshCommandBuilder.BuildArguments(item).Contains("-o"));
+item.User = "-oProxyCommand=calc";
+Check("option injection via user is rejected", SshCommandBuilder.Validate(item) is not null);
+item.User = "admin"; item.Host = "a b";
+Check("host with space is rejected", SshCommandBuilder.Validate(item) is not null);
+
+// --- ssh.exe lookup ---
+var system = Path.GetFullPath("sys");
+var git = Path.GetFullPath("git");
+var systemSsh = Path.Combine(system, "OpenSSH", "ssh.exe");
+var gitSsh = Path.Combine(git, "ssh.exe");
+Check("Windows OpenSSH wins over PATH", SshLocator.Find(system, git, p => p == systemSsh || p == gitSsh) == systemSsh);
+Check("PATH is the fallback", SshLocator.Find(system, git, p => p == gitSsh) == gitSsh);
+Check("relative PATH entries are ignored", SshLocator.Find(system, ".", _ => false) is null &&
+    SshLocator.Find(system, ".", p => p == Path.Combine(".", "ssh.exe")) is null);
+
+// --- storage ---
+var dir = Directory.CreateTempSubdirectory("ksm").FullName;
+var file = Path.Combine(dir, "connections.json");
+var store = new ConnectionStore(file);
+var (data, warning) = store.Load();
+Check("missing file gives defaults", warning is null && data.Folders.SequenceEqual(["Servers"]));
+data.Connections.Add(new ConnectionItem { Name = "a", Host = "h", User = "u" });
+store.Save(data);
+store.Save(data);
+Check("round trip, backup kept, no temp file", store.Load().Data.Connections.Count == 1 &&
+    File.Exists(file + ".bak") && !File.Exists(file + ".tmp"));
+File.WriteAllText(file, "{ broken");
+(data, warning) = store.Load();
+var copies = Directory.GetFiles(dir, "*.corrupt-*.json");
+Check("damaged file is copied aside", warning is not null && copies.Length == 1 && File.ReadAllText(copies[0]) == "{ broken");
+File.WriteAllText(file, "{\"Connections\":null,\"Folders\":null}");
+Check("null lists are repaired", store.Load().Data.Connections.Count == 0);
+var mixed = ConnectionStore.Normalize(new AppData
+{
+    Folders = ["servers", "Lab", "LAB"],
+    Connections = [new() { Folder = "lab" }, new() { Folder = "New" }, new() { Folder = "new" }]
+});
+Check("folders are unique ignoring case", mixed.Folders.SequenceEqual(["Servers", "Lab", "New"]) &&
+    mixed.Connections.Select(c => c.Folder).SequenceEqual(["Lab", "New", "New"]));
+
+// --- view model ---
+File.Delete(file);
+var ui = new FakeDialogs();
+var vm = new MainViewModel(new ConnectionStore(file), ui);
+Check("nothing selected: edit/delete/connect disabled",
+    !vm.EditCommand.CanExecute(null) && !vm.DeleteFolderCommand.CanExecute(null) && !vm.ConnectCommand.CanExecute(null));
+ui.Edit = c => { c.Name = "web"; c.Host = "srv"; c.User = "me"; };
+vm.AddConnectionCommand.Execute(null);
+Check("new connection is selected and saved", vm.Selected is ConnectionNode { Item.Name: "web", IsSelected: true } &&
+    new ConnectionStore(file).Load().Data.Connections.Count == 1);
+ui.Edit = c => c.Name = "web2";
+vm.EditCommand.Execute(null);
+Check("edit replaces the entry", vm.SelectedName == "web2");
+vm.ConnectCommand.Execute(null);
+Check("connect opens the selected entry", ui.Opened?.Name == "web2");
+Check("context menu delete is enabled for a connection", vm.DeleteConnectionCommand.CanExecute(null));
+ui.Folder = "Lab";
+vm.AddFolderCommand.Execute(null);
+Check("context menu delete never removes a folder", !vm.DeleteConnectionCommand.CanExecute(null));
+Check("after adding a folder it is the selection", vm.Selected is FolderNode { Name: "Lab" });
+ui.Answer = false;
+vm.DeleteFolderCommand.Execute(null);
+Check("delete can be cancelled", vm.Folders.Any(f => f.Name == "Lab"));
+ui.Answer = true;
+vm.DeleteFolderCommand.Execute(null);
+Check("after delete there is no invisible selection", vm.Selected is null && !vm.DeleteFolderCommand.CanExecute(null));
+vm.Selected = vm.Folders.Single(f => f.Name == "Servers");
+Check("default folder cannot be deleted", !vm.DeleteFolderCommand.CanExecute(null));
+
+// --- tabs ---
+var tabs = new SessionTabs();
+var one = tabs.Open("web", new());
+var two = tabs.Open("web", new());
+var three = tabs.Open("db", new());
+Check("duplicate names are numbered", two.Title == "web (2)" && tabs.Active == three);
+tabs.Step(1);
+Check("next tab wraps around", tabs.Active == one);
+tabs.Step(-1);
+Check("previous tab wraps around", tabs.Active == three);
+tabs.Active = two;
+tabs.Close(one);
+Check("closing a background tab keeps the active one", tabs.Active == two);
+tabs.Close(two);
+Check("closing the active tab selects the neighbour", tabs.Active == three);
+three.IsRunning = false;
+Check("ended sessions are marked", three.Header == "db (ended)");
+tabs.Close(three);
+tabs.Step(1);
+Check("closing the last tab leaves nothing active", tabs.Active is null && tabs.Items.Count == 0);
+
+// --- import / export ---
+var full = ConnectionStore.Normalize(new AppData
+{
+    Folders = ["Empty"],
+    Connections = [new() { Name = "ä <&>", Host = "h", User = "u", Port = 2200, Folder = "Lab",
+        UseKeyguardAgent = false, IdentityAgent = "//./pipe/x", ExtraOptions = "-o ProxyCommand=\"calc\"" }]
+});
+foreach (var extension in new[] { ".json", ".xml" })
+{
+    var path = Path.Combine(dir, "export" + extension);
+    ConnectionTransfer.Export(full, path);
+    ConnectionTransfer.Export(full, path); // overwriting works
+    var read = ConnectionTransfer.Read(path);
+    var c = read.Connections.Single();
+    Check($"{extension} round trip", read.Folders.SequenceEqual(full.Folders) && c.Name == "ä <&>" && c.Port == 2200 &&
+        c.Folder == "Lab" && !c.UseKeyguardAgent && c.IdentityAgent == "//./pipe/x" && c.ExtraOptions == full.Connections[0].ExtraOptions);
+    var target = ConnectionStore.Normalize(new AppData());
+    var first = ConnectionTransfer.Merge(target, ConnectionTransfer.Read(path));
+    var second = ConnectionTransfer.Merge(target, ConnectionTransfer.Read(path));
+    Check($"{extension} second import adds nothing", first.Added == 1 && second is { Added: 0, Duplicates: 1 } && target.Connections.Count == 1);
+}
+bool Rejected(string name, string content)
+{
+    var path = Path.Combine(dir, name);
+    File.WriteAllText(path, content);
+    try { ConnectionTransfer.Read(path); return false; }
+    catch (InvalidDataException) { return true; }
+}
+Check("foreign JSON is rejected", Rejected("x.json", "{\"a\":1}") && Rejected("y.json", "[]") && Rejected("z.json", "nope"));
+Check("foreign XML and DTDs are rejected", Rejected("x.xml", "<a/>") &&
+    Rejected("y.xml", "<!DOCTYPE x [<!ENTITY e \"e\">]><SshTabManager/>"));
+var bad = new AppData { Connections = [new() { Name = "n", Host = "-oX", User = "u" }] };
+Check("invalid entries are skipped", ConnectionTransfer.Merge(new AppData(), bad) is { Added: 0, Invalid: 1 });
+var fresh = new MainViewModel(new ConnectionStore(Path.Combine(dir, "other.json")),
+    new FakeDialogs { Answer = false, Path = Path.Combine(dir, "export.xml") });
+Check("export is disabled without connections", !fresh.ExportCommand.CanExecute(null));
+fresh.ImportCommand.Execute(null);
+var imported = new ConnectionStore(Path.Combine(dir, "other.json")).Load().Data.Connections.Single();
+Check("declined options are removed on import", imported.ExtraOptions is null && fresh.ExportCommand.CanExecute(null));
+
+// --- portable paths and embedded page ---
+var exe = Path.Combine(dir, "app");
+var local = Path.Combine(dir, "local");
+Directory.CreateDirectory(Path.Combine(local, "KeyguardSshManager"));
+File.WriteAllText(Path.Combine(local, "KeyguardSshManager", "connections.json"), "old");
+var paths = AppPaths.Resolve(exe, local);
+Check("portable data next to the exe", paths.ConnectionsFile == Path.Combine(exe, "data", "connections.json") && paths.Warning is null);
+Check("old connections are copied once", File.ReadAllText(paths.ConnectionsFile) == "old");
+File.WriteAllText(paths.ConnectionsFile, "new");
+Check("existing portable data is not overwritten", File.ReadAllText(AppPaths.Resolve(exe, local).ConnectionsFile) == "new");
+var blocked = Path.Combine(dir, "blocked");
+File.WriteAllText(blocked, ""); // a file where a directory would be needed
+var fallback = AppPaths.Resolve(blocked, local);
+Check("unusable program folder falls back with a warning",
+    fallback.DataDirectory == Path.Combine(local, "SshTabManager") && fallback.Warning is not null);
+var assets = typeof(FakeDialogs).Assembly.GetManifestResourceNames();
+Check("terminal page is embedded", new[] { "terminal.html", "terminal.js", "xterm.js", "xterm.css", "addon-fit.js" }
+    .All(n => assets.Contains("web/" + n)));
+
+// --- nested folders and drag & drop ---
+var nestedFile = Path.Combine(dir, "nested.json");
+var d = new FakeDialogs();
+var tree = new MainViewModel(new ConnectionStore(nestedFile), d);
+FolderNode Find(string path)
+{
+    IEnumerable<FolderNode> All(IEnumerable<TreeNode> n) => n.OfType<FolderNode>().SelectMany(f => All(f.Children).Prepend(f));
+    return All(tree.Folders).Single(f => f.Path == path);
+}
+AppData Saved() => new ConnectionStore(nestedFile).Load().Data;
+d.Folder = "Lab"; tree.AddFolderCommand.Execute(null);
+d.Folder = "Web"; tree.AddSubfolderCommand.Execute(null);
+Check("subfolder is created and selected", tree.Selected is FolderNode { Path: "Lab/Web" });
+d.Edit = c => { c.Name = "n1"; c.Host = "h"; c.User = "u"; };
+tree.AddConnectionCommand.Execute(null);
+var n1 = (ConnectionNode)tree.Selected!;
+Check("connection goes into the selected folder", n1.Item.Folder == "Lab/Web" && Find("Lab/Web").Children.Contains(n1));
+Check("missing levels are added", ConnectionStore.Normalize(new AppData { Folders = [" a / b//c "] }).Folders
+    .SequenceEqual(["Servers", "a", "a/b", "a/b/c"]));
+tree.Selected = Find("Lab"); d.Folder = "Prod"; Find("Lab/Web").IsExpanded = false;
+tree.RenameFolderCommand.Execute(null);
+Check("rename takes subfolders and connections along",
+    Saved().Connections.Single().Folder == "Prod/Web" && !Saved().Folders.Any(f => f.StartsWith("Lab")));
+Check("rename keeps the collapsed state", !Find("Prod/Web").IsExpanded);
+Check("folder cannot be dropped into itself", !tree.CanDrop(Find("Prod"), Find("Prod/Web")) && !tree.CanDrop(Find("Prod"), Find("Prod")));
+Check("default folder cannot be dragged", !tree.CanDrop(Find("Servers"), Find("Prod")));
+tree.Drop(Find("Prod"), Find("Servers"));
+Check("drag folder into folder", Saved().Connections.Single().Folder == "Servers/Prod/Web");
+var dragged = (ConnectionNode)Find("Servers/Prod/Web").Children.Single();
+tree.Drop(dragged, Find("Servers"));
+Check("drag connection into folder", Saved().Connections.Single().Folder == "Servers" && tree.SelectedName == "n1");
+Check("connection cannot be dropped on empty space", !tree.CanDrop(tree.Selected, null));
+tree.Drop(Find("Servers/Prod/Web"), null);
+Check("drop folder on empty space moves it to the top", tree.Folders.Any(f => f.Path == "Web"));
+d.Folder = "Web"; tree.Selected = Find("Servers/Prod"); tree.AddSubfolderCommand.Execute(null);
+var warnings = d.Warnings;
+tree.Drop(Find("Web"), Find("Servers/Prod"));
+Check("folders with the same name are never merged", d.Warnings == warnings + 1 && tree.Folders.Any(f => f.Path == "Web"));
+d.Folder = "a/b"; tree.AddFolderCommand.Execute(null);
+Check("slash in a folder name is refused", d.Warnings == warnings + 2);
+tree.Selected = Find("Servers/Prod"); tree.DeleteFolderCommand.Execute(null);
+Check("empty branch can be deleted", Saved().Folders.OrderBy(f => f).SequenceEqual(["Servers", "Web"]));
+
+// --- paste confirmation ---
+Check("editor shows Windows line breaks", PasteText.ForEditor("a\rb\nc\r\n") == "a\r\nb\r\nc\r\n");
+Check("edited text is taken over", PasteText.Confirmed("ls\n", "pwd\r\n") == "pwd\n");
+Check("Run still runs after the last break was deleted", PasteText.Confirmed("ls\n", "ls -l") == "ls -l\n");
+Check("no break is added if there was none", PasteText.Confirmed("a\nb", "a\r\nb") == "a\nb");
+Check("emptied box pastes nothing", PasteText.Confirmed("ls\n", " \r\n") is null);
+
+// --- former name ---
+Check("fallback folder gets the former connections",
+    File.ReadAllText(Path.Combine(local, "SshTabManager", "connections.json")) == "old");
+File.WriteAllText(Path.Combine(local, "SshTabManager", "connections.json"), "newer");
+Check("current data wins over the former name",
+    File.ReadAllText(AppPaths.Resolve(Path.Combine(dir, "app2"), local).ConnectionsFile) == "newer");
+var formerExport = Path.Combine(dir, "former.xml");
+File.WriteAllText(formerExport, "<KeyguardSshManager version=\"1\"><Connections><Connection name=\"a\" host=\"h\" user=\"u\"/></Connections></KeyguardSshManager>");
+Check("XML export of the former name is still read", ConnectionTransfer.Read(formerExport).Connections.Single().UseKeyguardAgent);
+
+Directory.Delete(dir, true);
+Console.WriteLine($"\n{total - failed}/{total} passed");
+return failed == 0 ? 0 : 1;
+
+sealed class FakeDialogs : IDialogService
+{
+    public Action<ConnectionItem> Edit = _ => { };
+    public string? Folder;
+    public bool Answer = true;
+    public ConnectionItem? Opened;
+    public string? Path;
+    public string? AskImportPath() => Path;
+    public string? AskExportPath() => Path;
+    public bool EditConnection(ConnectionItem item, string title) { Edit(item); return true; }
+    public string? AskFolderName(string title, string currentName) => Folder;
+    public bool Confirm(string message) => Answer;
+    public int Warnings;
+    public void Warn(string message) => Warnings++;
+    public void OpenTerminal(ConnectionItem item) => Opened = item;
+}

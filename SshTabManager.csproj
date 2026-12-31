@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>SshTabManager</AssemblyName>
+    <RootNamespace>SshTabManager</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Exe icon; WPF windows without their own Icon use it too. -->
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <Version>0.16.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="tests\**" />
+    <Page Remove="tests\**" />
+    <None Remove="tests\**" />
+    <Compile Remove="publish\**" />
+    <None Remove="publish\**" />
+    <!-- Compiled into the assembly, so that the single exe needs no Web folder. -->
+    <EmbeddedResource Include="Web\*" LogicalName="web/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+  </ItemGroup>
+</Project>

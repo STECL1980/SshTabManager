@@ -8,12 +8,18 @@ public interface IScriptDialogs
     bool EditScript(ScriptItem item, string title);
     bool Confirm(string message);
     void Warn(string message);
+    /// <summary>Asks for the {{?Label}} values; null if cancelled.</summary>
+    IReadOnlyDictionary<string, string>? AskValues(string scriptName, IReadOnlyList<string> labels);
+    string? AskScriptImportPath();
+    string? AskScriptExportPath();
 }
 
 /// <summary>A terminal session that can run a script.</summary>
 public interface IScriptTarget
 {
     string Title { get; }
+    ConnectionItem Connection { get; }
+    bool CanRun { get; }
     void Run(string script);
 }
 
@@ -43,6 +49,8 @@ public sealed class ScriptsViewModel : Observable
         DeleteCommand = new(Delete, () => Selected is not null);
         RunActiveCommand = new(RunActive, () => Selected is not null);
         RunAllCommand = new(RunAll, () => Selected is not null);
+        ImportCommand = new(Import);
+        ExportCommand = new(Export, () => Items.Count > 0);
     }
 
     public string? LoadWarning { get; }
@@ -52,6 +60,8 @@ public sealed class ScriptsViewModel : Observable
     public RelayCommand DeleteCommand { get; }
     public RelayCommand RunActiveCommand { get; }
     public RelayCommand RunAllCommand { get; }
+    public RelayCommand ImportCommand { get; }
+    public RelayCommand ExportCommand { get; }
     public string Status { get => _status; set { _status = value; Raise(); } }
 
     public ScriptItem? Selected
@@ -96,41 +106,99 @@ public sealed class ScriptsViewModel : Observable
 
     private void RunActive()
     {
-        if (Script() is not { } script) return;
+        if (Selected is not { } script) return;
         if (_active() is not { } target) { Status = "No running session in the active tab."; return; }
-        Status = $"Sent '{Selected!.Name}' to {target.Title}.";
-        target.Run(script);
+        Send(script, [target], confirm: false);
     }
 
     private void RunAll()
     {
-        if (Script() is not { } script) return;
+        if (Selected is not { } script) return;
         var targets = _running();
         if (targets.Count == 0) { Status = "No running session."; return; }
-        var name = Selected!.Name;
-        var list = string.Join("\n", targets.Select(t => "• " + t.Title));
-        if (!_dialogs.Confirm($"Run '{name}' in {targets.Count} session(s)?\n\n{list}")) return;
-        Status = $"Sent '{name}' to {targets.Count} session(s).";
-        foreach (var target in targets) target.Run(script);
+        Send(script, targets, confirm: true);
     }
 
-    private string? Script()
+    private void Send(ScriptItem script, IReadOnlyList<IScriptTarget> targets, bool confirm)
     {
-        var script = Selected is null ? "" : ScriptText.Clean(Selected.Text);
-        return script.Length == 0 ? null : script;
+        var text = ScriptText.Clean(script.Text);
+        if (string.IsNullOrWhiteSpace(text)) return;
+
+        IReadOnlyDictionary<string, string> answers = new Dictionary<string, string>();
+        var labels = ScriptPlaceholders.Questions(text);
+        if (labels.Count > 0)
+        {
+            if (_dialogs.AskValues(script.Name, labels) is not { } given) return;
+            answers = given;
+        }
+
+        if (confirm)
+        {
+            var list = string.Join("\n", targets.Select(t => "• " + t.Title));
+            if (!_dialogs.Confirm($"Run '{script.Name}' in {targets.Count} session(s)?\n\n{list}")) return;
+        }
+
+        // Everything is prepared before the first send: either all sessions get the script or none.
+        List<(IScriptTarget Target, string Text)> prepared;
+        try
+        {
+            prepared = targets.Where(t => t.CanRun)
+                .Select(t => (t, ScriptText.Clean(ScriptPlaceholders.Expand(text, t.Connection, answers)))).ToList();
+        }
+        catch (ArgumentException ex) { _dialogs.Warn(ex.Message); return; }
+
+        if (prepared.Count == 0) { Status = "The session has ended. Nothing was sent."; return; }
+        Status = prepared.Count == 1
+            ? $"Sent '{script.Name}' to {prepared[0].Target.Title}."
+            : $"Sent '{script.Name}' to {prepared.Count} session(s).";
+        foreach (var (target, expanded) in prepared) target.Run(expanded);
     }
 
-    private void Save()
+    private void Import()
     {
+        if (_dialogs.AskScriptImportPath() is not { } path) return;
+        try
+        {
+            var (added, duplicates, invalid) = ScriptTransfer.Merge(Items, ScriptTransfer.Read(path));
+            foreach (var item in added) Items.Add(item);
+            if (added.Count > 0 && !Save()) return;
+            Status = $"Imported {added.Count} script(s), {duplicates} duplicate(s), {invalid} invalid." +
+                     (added.Count > 0 ? " Check imported scripts before running them." : "");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            _dialogs.Warn($"Import failed:\n{ex.Message}");
+        }
+    }
+
+    private void Export()
+    {
+        if (_dialogs.AskScriptExportPath() is not { } path) return;
+        try
+        {
+            ScriptTransfer.Export(Items, path);
+            Status = $"Exported {Items.Count} script(s)";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            _dialogs.Warn($"Export failed:\n{ex.Message}");
+        }
+    }
+
+    private bool Save()
+    {
+        ExportCommand.Refresh();
         try
         {
             _store.Save(Items);
             Status = $"Saved · {Items.Count} script(s)";
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Status = "Scripts NOT saved";
             _dialogs.Warn($"Could not save the scripts:\n{ex.Message}");
+            return false;
         }
     }
 }

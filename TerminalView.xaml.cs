@@ -44,6 +44,8 @@ public partial class TerminalView : UserControl, IDisposable, IScriptTarget
     }
 
     public string Title { get; set; } = "";
+    /// <summary>The connection as it was when the session was opened.</summary>
+    public ConnectionItem Connection { get; set; } = new();
 
     /// <summary>True once the process runs and until it ends.</summary>
     public bool CanRun => _started && !_ended && !_closing.IsCancellationRequested;

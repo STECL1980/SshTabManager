@@ -2,7 +2,7 @@
   <img src="docs/logo.png" alt="SSH TabManager" width="420">
 </p>
 
-# SSH TabManager (0.17)
+# SSH TabManager (0.18)
 
 WPF connection manager that runs Windows OpenSSH in a ConPTY and renders it with xterm.js in WebView2.
 Keyguard remains the key holder; no passwords or private keys are stored.
@@ -29,9 +29,15 @@ Each connection opens in a tab of the main window.
 Ctrl+Tab / Ctrl+Shift+Tab: switch tabs, Ctrl+Shift+W: close tab, Ctrl+Shift+B: show/hide connections, Ctrl+Shift+S: show/hide scripts.
 
 ## Scripts
-The "Scripts" button above the tabs opens a list (name and first line; hover to see the whole script).
+The "Scripts" button above the tabs opens a list (name and first line; hover to see the script).
 Double-click or "Edit" opens a plain text editor. "Run in active session" sends the script to the visible tab;
 "Run in all sessions" asks first and sends it to every running session.
+- Placeholders: `{{host}}`, `{{user}}`, `{{port}}`, `{{name}}` are taken from the connection of each session.
+  `{{?Label}}` is asked before the run (same answer for all sessions) and inserted exactly as typed, so quote it
+  in the script if it may contain spaces. Other braces such as `{{.Names}}` stay unchanged.
+  If a connection value contains characters the shell would interpret, nothing is sent.
+- Import and export (JSON or XML) are in the context menu of the list. Import only adds; a different script with
+  a known name gets a number. Read imported scripts before running them.
 - The script is typed into the shell and confirmed with Enter. It is not copied to the server as a file.
 - Do not run a script while a session waits for a password or a question: it would be taken as the answer.
 - In full screen programs (tmux) it is only inserted; if the program does not support bracketed paste (some editors and pagers), nothing is sent.

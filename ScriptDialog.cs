@@ -34,7 +34,7 @@ public sealed class ScriptDialog : Window
         var top = new StackPanel();
         top.Children.Add(new TextBlock { Text = "Name" });
         top.Children.Add(_name);
-        top.Children.Add(new TextBlock { Text = "Script (stored as plain text: do not enter passwords)", Margin = new Thickness(0, 0, 0, 4) });
+        top.Children.Add(new TextBlock { Text = "Script (stored as plain text: do not enter passwords). Placeholders: {{host}} {{user}} {{port}} {{name}} {{?Label}}", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) });
 
         var save = new Button { Content = "Save", IsDefault = true, MinWidth = 90, Margin = new Thickness(3) };
         save.Click += (_, _) =>

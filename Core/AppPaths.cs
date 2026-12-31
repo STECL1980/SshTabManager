@@ -6,6 +6,7 @@ namespace SshTabManager;
 public sealed record AppPaths(string DataDirectory, string? Warning)
 {
     public string ConnectionsFile => Path.Combine(DataDirectory, "connections.json");
+    public string ScriptsFile => Path.Combine(DataDirectory, "scripts.json");
     public string BrowserDirectory => Path.Combine(DataDirectory, "WebView2");
 
     public static AppPaths Resolve(string exeDirectory, string localAppData)

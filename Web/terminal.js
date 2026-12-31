@@ -24,6 +24,7 @@ term.attachCustomKeyEventHandler(e => {
     const shortcut = key === 'tab' ? (e.shiftKey ? 'previousTab' : 'nextTab')
       : e.shiftKey && key === 'w' ? 'closeTab'
       : e.shiftKey && key === 'b' ? 'toggleSidebar'
+      : e.shiftKey && key === 's' ? 'toggleScripts'
       : null;
     if (shortcut) {
       e.preventDefault();
@@ -63,6 +64,23 @@ function submitsAfterPaste(text) {
   return term.modes.bracketedPasteMode && term.buffer.active.type === 'normal' && /[\r\n]$/.test(text);
 }
 
+// A script was chosen in the application: send it and press Enter. A full screen program (vim,
+// less) would take the lines as commands of its own, so there it is at most inserted.
+function runScript(script) {
+  const text = script.replace(controlCharacters, '').replace(/[\r\n]+$/, '');
+  if (!text) return;
+  if (term.buffer.active.type === 'normal') {
+    term.paste(text);
+    term.input('\r');
+  } else if (term.modes.bracketedPasteMode) {
+    term.paste(text); // tmux and friends: the user presses Enter after a look
+    host.postMessage({ type: 'script', result: 'inserted' });
+  } else {
+    host.postMessage({ type: 'script', result: 'skipped' });
+  }
+  term.scrollToBottom();
+}
+
 // Copy on select: once, when the mouse button is released (also outside the terminal).
 // xterm.js attaches its own mouseup handler during mousedown, so it runs after ours
 // and finishes the selection there. Hence the check is deferred by one task.
@@ -92,6 +110,8 @@ term.parser.registerOscHandler(52, data => {
   return true;
 });
 
+const controlCharacters = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]/g;
+
 host.addEventListener('message', ({ data: message }) => {
   switch (message.type) {
     case 'output': {
@@ -106,7 +126,7 @@ host.addEventListener('message', ({ data: message }) => {
     case 'paste': {
       // xterm.js passes control characters on. ESC[201~ would end the bracketed paste early
       // and run the rest without asking, so only tab and line breaks are kept.
-      const text = message.text.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]/g, '');
+      const text = message.text.replace(controlCharacters, '');
       const removed = message.text.length - text.length;
       // Ask whenever pasting will run something.
       const runs = submitsAfterPaste(text) || (!term.modes.bracketedPasteMode && /[\r\n]/.test(text));
@@ -115,7 +135,7 @@ host.addEventListener('message', ({ data: message }) => {
       break;
     }
     case 'pasteConfirmed':
-      message.text = message.text.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]/g, '');
+      message.text = message.text.replace(controlCharacters, '');
       if (submitsAfterPaste(message.text)) {
         term.paste(message.text.replace(/[\r\n]+$/, ''));
         term.input('\r'); // Enter, outside of the paste brackets
@@ -123,6 +143,9 @@ host.addEventListener('message', ({ data: message }) => {
         term.paste(message.text);
       }
       term.focus();
+      break;
+    case 'run':
+      runScript(message.text);
       break;
     case 'focus':
       term.focus();

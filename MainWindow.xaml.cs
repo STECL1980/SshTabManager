@@ -11,12 +11,14 @@ using Microsoft.Win32;
 
 namespace SshTabManager;
 
-public partial class MainWindow : Window, IDialogService
+public partial class MainWindow : Window, IDialogService, IScriptDialogs
 {
     private readonly MainViewModel _viewModel;
     private readonly AppPaths _paths;
     private readonly SessionTabs _tabs = new();
+    private readonly ScriptsViewModel _scripts;
     private GridLength _sidebarWidth;
+    private GridLength _scriptsWidth = new(320);
 
     public MainWindow()
     {
@@ -25,6 +27,9 @@ public partial class MainWindow : Window, IDialogService
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
         DataContext = _viewModel = new MainViewModel(new ConnectionStore(_paths.ConnectionsFile), this);
         StatusLine.ToolTip = _paths.ConnectionsFile;
+        ScriptPanel.DataContext = _scripts = new ScriptsViewModel(new ScriptStore(_paths.ScriptsFile), this,
+            () => _tabs.Active is { IsRunning: true, View: TerminalView { CanRun: true } view } ? view : null,
+            () => _tabs.Items.Where(t => t.IsRunning).Select(t => (TerminalView)t.View).Where(v => v.CanRun).ToList());
         TabStrip.ItemsSource = _tabs.Items;
         TabStrip.SetBinding(System.Windows.Controls.Primitives.Selector.SelectedItemProperty,
             new Binding(nameof(SessionTabs.Active)) { Source = _tabs, Mode = BindingMode.TwoWay });
@@ -35,6 +40,7 @@ public partial class MainWindow : Window, IDialogService
         {
             if (_paths.Warning is { } pathWarning) Warn(pathWarning);
             if (_viewModel.LoadWarning is { } warning) Warn(warning);
+            if (_scripts.LoadWarning is { } scriptWarning) Warn(scriptWarning);
         };
     }
 
@@ -144,6 +150,9 @@ public partial class MainWindow : Window, IDialogService
         return dialog.ShowDialog() == true ? dialog.Value : null;
     }
 
+    public bool EditScript(ScriptItem item, string title) =>
+        new ScriptDialog(item, title) { Owner = this }.ShowDialog() == true;
+
     public bool Confirm(string message) => MessageWindow.Show(this, message, "Confirm", question: true);
 
     public void Warn(string message) => MessageWindow.Show(this, message);
@@ -185,6 +194,10 @@ public partial class MainWindow : Window, IDialogService
         var tab = _tabs.Open(item.Name, view);
         view.SessionEnded += () => tab.IsRunning = false;
         view.ShortcutPressed += RunShortcut;
+        view.Title = tab.Title;
+        view.ScriptHeldBack += result => _scripts.Status += result == "inserted"
+            ? $"\n{view.Title}: full screen program, inserted without Enter."
+            : $"\n{view.Title}: full screen program, not sent.";
     }
 
     private void ShowActiveSession()
@@ -231,6 +244,7 @@ public partial class MainWindow : Window, IDialogService
             Key.Tab => shift ? "previousTab" : "nextTab",
             Key.W when shift => "closeTab",
             Key.B when shift => "toggleSidebar",
+            Key.S when shift => "toggleScripts",
             _ => null
         };
         if (name is null) return;
@@ -246,6 +260,7 @@ public partial class MainWindow : Window, IDialogService
             case "previousTab": _tabs.Step(-1); break;
             case "closeTab": if (_tabs.Active is { } tab) CloseTab(tab); break;
             case "toggleSidebar": ToggleSidebar(); break;
+            case "toggleScripts": ToggleScripts(); break;
         }
     }
 
@@ -258,6 +273,45 @@ public partial class MainWindow : Window, IDialogService
         Sidebar.Visibility = Splitter.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
         SidebarColumn.MinWidth = hide ? 0 : 220;
         SidebarColumn.Width = hide ? new GridLength(0) : _sidebarWidth;
+        (_tabs.Active?.View as TerminalView)?.FocusTerminal();
+    }
+
+    private void ToggleScripts_Click(object sender, RoutedEventArgs e) => ToggleScripts();
+
+    private void ToggleScripts()
+    {
+        var hide = ScriptPanel.Visibility == Visibility.Visible;
+        if (hide) _scriptsWidth = ScriptColumn.Width;
+        ScriptPanel.Visibility = ScriptSplitter.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
+        ScriptColumn.MinWidth = hide ? 0 : 240;
+        ScriptColumn.Width = hide ? new GridLength(0) : _scriptsWidth;
+        ScriptsButton.IsChecked = !hide;
+        if (hide) (_tabs.Active?.View as TerminalView)?.FocusTerminal();
+    }
+
+    private void Scripts_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        // Double click edits; running is always a deliberate button or menu click.
+        if (ItemsControl.ContainerFromElement((ItemsControl)sender, (DependencyObject)e.OriginalSource) is ListViewItem)
+            _scripts.EditCommand.Execute(null);
+    }
+
+    private void Scripts_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Delete) return;
+        e.Handled = true;
+        _scripts.DeleteCommand.Execute(null);
+    }
+
+    private void RunActive_Click(object sender, RoutedEventArgs e)
+    {
+        _scripts.RunActiveCommand.Execute(null);
+        (_tabs.Active?.View as TerminalView)?.FocusTerminal();
+    }
+
+    private void RunAll_Click(object sender, RoutedEventArgs e)
+    {
+        _scripts.RunAllCommand.Execute(null);
         (_tabs.Active?.View as TerminalView)?.FocusTerminal();
     }
 

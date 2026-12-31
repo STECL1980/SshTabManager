@@ -240,6 +240,41 @@ var formerExport = Path.Combine(dir, "former.xml");
 File.WriteAllText(formerExport, "<KeyguardSshManager version=\"1\"><Connections><Connection name=\"a\" host=\"h\" user=\"u\"/></Connections></KeyguardSshManager>");
 Check("XML export of the former name is still read", ConnectionTransfer.Read(formerExport).Connections.Single().UseKeyguardAgent);
 
+// --- scripts ---
+var scriptFile = Path.Combine(dir, "scripts", "scripts.json");
+var scriptDialogs = new FakeScriptDialogs();
+var web = new FakeTarget("web"); var db = new FakeTarget("db");
+FakeTarget? activeTarget = web;
+List<IScriptTarget> runningTargets = [web, db];
+var scripts = new ScriptsViewModel(new ScriptStore(scriptFile), scriptDialogs, () => activeTarget, () => runningTargets);
+Check("starts without scripts", scripts.Items.Count == 0 && !scripts.RunActiveCommand.CanExecute(null));
+scriptDialogs.Edit = s => { s.Name = "update"; s.Text = "\r\n  apt update\r\napt list --upgradable\r\n"; };
+scripts.AddCommand.Execute(null);
+Check("script is added, selected and saved", scripts.Selected?.Name == "update" && new ScriptStore(scriptFile).Load().Scripts.Single().Name == "update");
+Check("list shows the first line with content", scripts.Selected!.FirstLine == "apt update");
+scripts.RunActiveCommand.Execute(null);
+Check("active session only", web.Sent.Single() == "\n  apt update\napt list --upgradable" && db.Sent.Count == 0);
+scriptDialogs.Answer = false; scripts.RunAllCommand.Execute(null);
+Check("run in all asks first", web.Sent.Count == 1 && db.Sent.Count == 0 && scriptDialogs.LastQuestion.Contains("• db"));
+scriptDialogs.Answer = true; scripts.RunAllCommand.Execute(null);
+Check("run in all reaches every session", web.Sent.Count == 2 && db.Sent.Count == 1);
+activeTarget = null; scripts.RunActiveCommand.Execute(null);
+Check("no active session is reported", web.Sent.Count == 2 && scripts.Status.StartsWith("No running session"));
+var before = scripts.Selected;
+scriptDialogs.Edit = s => s.Name = "upgrade";
+scripts.EditCommand.Execute(null);
+Check("edit replaces the entry", !ReferenceEquals(before, scripts.Selected) && scripts.Items.Single().Name == "upgrade");
+scriptDialogs.Answer = false; scripts.DeleteCommand.Execute(null);
+Check("delete can be cancelled", scripts.Items.Count == 1);
+scriptDialogs.Answer = true; scripts.DeleteCommand.Execute(null);
+Check("delete removes and saves", scripts.Items.Count == 0 && new ScriptStore(scriptFile).Load().Scripts.Count == 0);
+Check("control characters are not sent", ScriptText.Clean("a\u001b[201~\tb\u0003\n\n") == "a[201~\tb");
+var longScript = new ScriptItem { Text = string.Join("\n", Enumerable.Range(1, 40)) };
+Check("tooltip is shortened", longScript.Preview.EndsWith("10 more line(s)"));
+File.WriteAllText(scriptFile, "{ broken");
+var damaged = new ScriptStore(scriptFile).Load();
+Check("damaged scripts file is kept", damaged.Warning is not null && Directory.GetFiles(Path.GetDirectoryName(scriptFile)!, "scripts.corrupt-*").Length == 1);
+
 Directory.Delete(dir, true);
 Console.WriteLine($"\n{total - failed}/{total} passed");
 return failed == 0 ? 0 : 1;
@@ -259,4 +294,21 @@ sealed class FakeDialogs : IDialogService
     public int Warnings;
     public void Warn(string message) => Warnings++;
     public void OpenTerminal(ConnectionItem item) => Opened = item;
+}
+
+sealed class FakeScriptDialogs : IScriptDialogs
+{
+    public Action<ScriptItem> Edit = _ => { };
+    public bool Answer = true;
+    public string LastQuestion = "";
+    public bool EditScript(ScriptItem item, string title) { Edit(item); return true; }
+    public bool Confirm(string message) { LastQuestion = message; return Answer; }
+    public void Warn(string message) { }
+}
+
+sealed class FakeTarget(string title) : IScriptTarget
+{
+    public List<string> Sent = new();
+    public string Title => title;
+    public void Run(string script) => Sent.Add(script);
 }

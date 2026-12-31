@@ -27,6 +27,8 @@ public sealed class ScriptItem
         }
     }
 
+    public override string ToString() => Name; // used by screen readers
+
     public ScriptItem Clone() => (ScriptItem)MemberwiseClone();
 
     private string[] Lines() => ScriptText.Clean(Text).Split('\n');

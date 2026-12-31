@@ -153,6 +153,28 @@ public partial class MainWindow : Window, IDialogService, IScriptDialogs
     public bool EditScript(ScriptItem item, string title) =>
         new ScriptDialog(item, title) { Owner = this }.ShowDialog() == true;
 
+    public IReadOnlyDictionary<string, string>? AskValues(string scriptName, IReadOnlyList<string> labels)
+    {
+        var dialog = new ScriptValuesDialog(scriptName, labels) { Owner = this };
+        return dialog.ShowDialog() == true ? dialog.Values : null;
+    }
+
+    public string? AskScriptImportPath()
+    {
+        var dialog = new OpenFileDialog { Title = "Import scripts", Filter = "Script files (*.json;*.xml)|*.json;*.xml" };
+        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+    }
+
+    public string? AskScriptExportPath()
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "Export scripts", Filter = TransferFilter,
+            FileName = "ssh-tabmanager-scripts", DefaultExt = ".json", AddExtension = true
+        };
+        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+    }
+
     public bool Confirm(string message) => MessageWindow.Show(this, message, "Confirm", question: true);
 
     public void Warn(string message) => MessageWindow.Show(this, message);
@@ -195,6 +217,7 @@ public partial class MainWindow : Window, IDialogService, IScriptDialogs
         view.SessionEnded += () => tab.IsRunning = false;
         view.ShortcutPressed += RunShortcut;
         view.Title = tab.Title;
+        view.Connection = item.Clone();
         view.ScriptHeldBack += result => _scripts.Status += result == "inserted"
             ? $"\n{view.Title}: full screen program, inserted without Enter."
             : $"\n{view.Title}: full screen program, not sent.";

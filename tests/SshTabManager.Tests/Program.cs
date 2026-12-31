@@ -275,6 +275,43 @@ File.WriteAllText(scriptFile, "{ broken");
 var damaged = new ScriptStore(scriptFile).Load();
 Check("damaged scripts file is kept", damaged.Warning is not null && Directory.GetFiles(Path.GetDirectoryName(scriptFile)!, "scripts.corrupt-*").Length == 1);
 
+// --- placeholders ---
+var ph = new ScriptsViewModel(new ScriptStore(Path.Combine(dir, "ph.json")), scriptDialogs, () => web, () => runningTargets);
+scriptDialogs.Edit = s => { s.Name = "svc"; s.Text = "echo {{user}}@{{host}}:{{port}} {{name}}\nsystemctl status {{?Service}} {{?Service}}; docker ps --format '{{.Names}}'"; };
+ph.AddCommand.Execute(null);
+web.Sent.Clear(); db.Sent.Clear();
+scriptDialogs.Values = null; ph.RunActiveCommand.Execute(null);
+Check("cancelled question sends nothing", web.Sent.Count == 0 && scriptDialogs.Asked.SequenceEqual(["Service"]));
+scriptDialogs.Values = new() { ["Service"] = "nginx {{host}}" }; scriptDialogs.Answer = true; ph.RunAllCommand.Execute(null);
+Check("values per session, answers not expanded again, other braces kept",
+    web.Sent.Single() == "echo root@web.lan:2222 web\nsystemctl status nginx {{host}} nginx {{host}}; docker ps --format '{{.Names}}'"
+    && db.Sent.Single().StartsWith("echo root@db.lan:2222 db\n"));
+db.Connection.Host = "x;reboot"; ph.RunAllCommand.Execute(null);
+Check("unsafe connection value stops all sessions", scriptDialogs.Warnings == 1 && web.Sent.Count == 1 && db.Sent.Count == 1);
+web.CanRun = false; ph.RunActiveCommand.Execute(null);
+Check("session ended meanwhile is reported", web.Sent.Count == 1 && ph.Status.Contains("Nothing was sent"));
+web.CanRun = true;
+
+// --- script import and export ---
+foreach (var extension in new[] { "json", "xml" })
+{
+    var exportFile = Path.Combine(dir, "scripts-export." + extension);
+    scriptDialogs.Path = exportFile; ph.ExportCommand.Execute(null);
+    var read = ScriptTransfer.Read(exportFile).Single();
+    Check($"{extension} round trip", read.Name == "svc" && ScriptText.Clean(read.Text) == ph.Items[0].Text);
+    ph.ImportCommand.Execute(null);
+    Check($"{extension} duplicate is skipped", ph.Items.Count == 1);
+}
+var other = ScriptTransfer.Merge(ph.Items, [new ScriptItem { Name = "svc", Text = "a\u001bb" }, new ScriptItem { Name = "", Text = "x" }]);
+Check("same name gets a number, invalid is counted", other.Added.Single() is { Name: "svc (2)", Text: "ab" } && other.Invalid == 1);
+var again = ScriptTransfer.Merge([.. ph.Items, .. other.Added], [new ScriptItem { Name = "svc", Text = "ab" }]);
+Check("renamed import is recognised again", again.Added.Count == 0 && again.Duplicates == 1);
+scriptDialogs.Path = formerExport; ph.ImportCommand.Execute(null);
+Check("a connection export is rejected", scriptDialogs.Warnings == 2 && ph.Items.Count == 1);
+File.WriteAllText(Path.Combine(dir, "dtd.xml"), "<!DOCTYPE a [<!ENTITY e \"x\">]><SshTabManagerScripts><Script name=\"a\">&e;</Script></SshTabManagerScripts>");
+scriptDialogs.Path = Path.Combine(dir, "dtd.xml"); ph.ImportCommand.Execute(null);
+Check("DTD is rejected", scriptDialogs.Warnings == 3 && ph.Items.Count == 1);
+
 Directory.Delete(dir, true);
 Console.WriteLine($"\n{total - failed}/{total} passed");
 return failed == 0 ? 0 : 1;
@@ -298,17 +335,26 @@ sealed class FakeDialogs : IDialogService
 
 sealed class FakeScriptDialogs : IScriptDialogs
 {
+    public Dictionary<string, string>? Values;
+    public List<string> Asked = new();
+    public string? Path;
+    public int Warnings;
+    public IReadOnlyDictionary<string, string>? AskValues(string scriptName, IReadOnlyList<string> labels) { Asked = labels.ToList(); return Values; }
+    public string? AskScriptImportPath() => Path;
+    public string? AskScriptExportPath() => Path;
     public Action<ScriptItem> Edit = _ => { };
     public bool Answer = true;
     public string LastQuestion = "";
     public bool EditScript(ScriptItem item, string title) { Edit(item); return true; }
     public bool Confirm(string message) { LastQuestion = message; return Answer; }
-    public void Warn(string message) { }
+    public void Warn(string message) => Warnings++;
 }
 
 sealed class FakeTarget(string title) : IScriptTarget
 {
     public List<string> Sent = new();
     public string Title => title;
+    public ConnectionItem Connection { get; set; } = new() { Name = title, Host = title + ".lan", User = "root", Port = 2222 };
+    public bool CanRun { get; set; } = true;
     public void Run(string script) => Sent.Add(script);
 }

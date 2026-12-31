@@ -254,10 +254,10 @@ Check("script is added, selected and saved", scripts.Selected?.Name == "update" 
 Check("list shows the first line with content", scripts.Selected!.FirstLine == "apt update");
 scripts.RunActiveCommand.Execute(null);
 Check("active session only", web.Sent.Single() == "\n  apt update\napt list --upgradable" && db.Sent.Count == 0);
-scriptDialogs.Answer = false; scripts.RunAllCommand.Execute(null);
-Check("run in all asks first", web.Sent.Count == 1 && db.Sent.Count == 0 && scriptDialogs.LastQuestion.Contains("• db"));
-scriptDialogs.Answer = true; scripts.RunAllCommand.Execute(null);
-Check("run in all reaches every session", web.Sent.Count == 2 && db.Sent.Count == 1);
+scriptDialogs.Targets = false; scripts.RunSelectedCommand.Execute(null);
+Check("cancelled selection sends nothing", web.Sent.Count == 1 && db.Sent.Count == 0);
+scriptDialogs.Targets = true; scripts.RunSelectedCommand.Execute(null);
+Check("all sessions can be ticked", web.Sent.Count == 2 && db.Sent.Count == 1);
 activeTarget = null; scripts.RunActiveCommand.Execute(null);
 Check("no active session is reported", web.Sent.Count == 2 && scripts.Status.StartsWith("No running session"));
 var before = scripts.Selected;
@@ -282,11 +282,11 @@ ph.AddCommand.Execute(null);
 web.Sent.Clear(); db.Sent.Clear();
 scriptDialogs.Values = null; ph.RunActiveCommand.Execute(null);
 Check("cancelled question sends nothing", web.Sent.Count == 0 && scriptDialogs.Asked.SequenceEqual(["Service"]));
-scriptDialogs.Values = new() { ["Service"] = "nginx {{host}}" }; scriptDialogs.Answer = true; ph.RunAllCommand.Execute(null);
+scriptDialogs.Values = new() { ["Service"] = "nginx {{host}}" }; ph.RunSelectedCommand.Execute(null);
 Check("values per session, answers not expanded again, other braces kept",
     web.Sent.Single() == "echo root@web.lan:2222 web\nsystemctl status nginx {{host}} nginx {{host}}; docker ps --format '{{.Names}}'"
     && db.Sent.Single().StartsWith("echo root@db.lan:2222 db\n"));
-db.Connection.Host = "x;reboot"; ph.RunAllCommand.Execute(null);
+db.Connection.Host = "x;reboot"; ph.RunSelectedCommand.Execute(null);
 Check("unsafe connection value stops all sessions", scriptDialogs.Warnings == 1 && web.Sent.Count == 1 && db.Sent.Count == 1);
 web.CanRun = false; ph.RunActiveCommand.Execute(null);
 Check("session ended meanwhile is reported", web.Sent.Count == 1 && ph.Status.Contains("Nothing was sent"));
@@ -311,6 +311,48 @@ Check("a connection export is rejected", scriptDialogs.Warnings == 2 && ph.Items
 File.WriteAllText(Path.Combine(dir, "dtd.xml"), "<!DOCTYPE a [<!ENTITY e \"x\">]><SshTabManagerScripts><Script name=\"a\">&e;</Script></SshTabManagerScripts>");
 scriptDialogs.Path = Path.Combine(dir, "dtd.xml"); ph.ImportCommand.Execute(null);
 Check("DTD is rejected", scriptDialogs.Warnings == 3 && ph.Items.Count == 1);
+
+// --- choosing targets ---
+var prod = new FakeTarget("a"); prod.Connection.Folder = "Servers/Prod";
+var deep = new FakeTarget("b"); deep.Connection.Folder = "Servers/Prod/Web";
+var test = new FakeTarget("c"); test.Connection.Folder = "Servers/Production-Test";
+var selection = new TargetSelection([prod, deep, test]);
+Check("nothing is ticked at the start", !selection.HasSelection);
+Check("every folder level is offered", selection.Groups.Select(g => g.Path).SequenceEqual(["", "Servers", "Servers/Prod", "Servers/Prod/Web", "Servers/Production-Test"]));
+var prodGroup = selection.Groups.Single(g => g.Path == "Servers/Prod");
+prodGroup.IsChecked = true;
+Check("folder includes subfolders only", selection.Selected.SequenceEqual([prod, deep]) && selection.Groups[0].IsChecked is null);
+selection.Sessions[1].IsSelected = false;
+Check("folder shows a partial selection", prodGroup.IsChecked is null);
+prodGroup.IsChecked = false;
+Check("folder can be cleared", !selection.HasSelection);
+
+// --- ask before running ---
+var cf = new ScriptsViewModel(new ScriptStore(Path.Combine(dir, "cf.json")), scriptDialogs, () => prod, () => [prod, deep]);
+scriptDialogs.Edit = s => { s.Name = "reboot"; s.Text = "echo {{name}}\nreboot"; s.Confirm = true; };
+cf.AddCommand.Execute(null);
+scriptDialogs.Run = false; cf.RunActiveCommand.Execute(null);
+Check("marked script asks and can be cancelled", scriptDialogs.Confirmations == 1 && prod.Sent.Count == 0);
+scriptDialogs.Run = true; scriptDialogs.Tick = s => s.Sessions[1].IsSelected = true; cf.RunSelectedCommand.Execute(null);
+Check("only the ticked session gets it", prod.Sent.Count == 0 && deep.Sent.Single() == "echo b\nreboot");
+Check("preview shows the finished text and target", scriptDialogs.Preview == "── b ──\necho b\nreboot");
+Check("flag is saved", new ScriptStore(Path.Combine(dir, "cf.json")).Load().Scripts.Single().Confirm);
+foreach (var extension in new[] { "json", "xml" })
+{
+    var flagged = Path.Combine(dir, "flag." + extension);
+    ScriptTransfer.Export(cf.Items, flagged);
+    Check($"flag survives {extension}", ScriptTransfer.Merge([], ScriptTransfer.Read(flagged)).Added.Single().Confirm);
+}
+
+// --- search ---
+var filtered = 0; cf.FilterChanged += () => filtered++;
+cf.Search = " REBOOT ";
+Check("search finds name and text regardless of case", cf.Matches(cf.Items[0]) && cf.Selected is not null && filtered == 1);
+cf.Search = "docker";
+Check("hidden script is not selected", cf.Selected is null && !cf.RunActiveCommand.CanExecute(null));
+scriptDialogs.Edit = s => { s.Name = "df"; s.Text = "df -h"; };
+cf.AddCommand.Execute(null);
+Check("new script stays visible", cf.Search == "" && cf.Selected?.Name == "df");
 
 Directory.Delete(dir, true);
 Console.WriteLine($"\n{total - failed}/{total} passed");
@@ -347,6 +389,12 @@ sealed class FakeScriptDialogs : IScriptDialogs
     public string LastQuestion = "";
     public bool EditScript(ScriptItem item, string title) { Edit(item); return true; }
     public bool Confirm(string message) { LastQuestion = message; return Answer; }
+    public Action<TargetSelection> Tick = s => s.Groups[0].IsChecked = true;
+    public bool Targets = true, Run = true;
+    public string Preview = "";
+    public int Confirmations;
+    public bool AskTargets(string scriptName, TargetSelection selection) { Tick(selection); return Targets; }
+    public bool ConfirmRun(string scriptName, string preview) { Preview = preview; Confirmations++; return Run; }
     public void Warn(string message) => Warnings++;
 }
 

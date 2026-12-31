@@ -34,7 +34,8 @@
       <DockPanel>
         <Button DockPanel.Dock="Left" Content="☰" Click="ToggleSidebar_Click" FontSize="16" Padding="10,3" Margin="3"
                 ToolTip="Show or hide connections (Ctrl+Shift+B)"/>
-        <TextBlock DockPanel.Dock="Right" Text="PROTOTYPE 0.18" Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+        <Button DockPanel.Dock="Right" Content="ⓘ" Click="Info_Click" FontSize="16" Padding="10,3" Margin="3"
+                ToolTip="About SSH TabManager" AutomationProperties.Name="About"/>
         <TextBlock Text="SSH TABMANAGER" FontSize="15" FontWeight="Bold"
                    VerticalAlignment="Center" Margin="10,0,0,0"/>
       </DockPanel>
@@ -177,11 +178,16 @@
         <StackPanel DockPanel.Dock="Bottom" Margin="8">
           <Button Content="Run in active session" Click="RunActive_Click" IsEnabled="{Binding Selected, Converter={StaticResource NotNull}}"
                   HorizontalAlignment="Stretch" Margin="0,0,0,6"/>
-          <Button Content="Run in all sessions…" Click="RunAll_Click" IsEnabled="{Binding Selected, Converter={StaticResource NotNull}}"
+          <Button Content="Run in selected sessions…" Click="RunSelected_Click" IsEnabled="{Binding Selected, Converter={StaticResource NotNull}}"
                   HorizontalAlignment="Stretch"/>
           <TextBlock Text="{Binding Status}" TextWrapping="Wrap" FontSize="11" Margin="0,6,0,0"
                      Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
         </StackPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="8,0,8,6">
+          <TextBlock DockPanel.Dock="Left" Text="🔍" VerticalAlignment="Center" Margin="0,0,6,0"/>
+          <TextBox Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" ToolTip="Search name and script"
+                   AutomationProperties.Name="Search scripts"/>
+        </DockPanel>
         <Grid DockPanel.Dock="Top" Margin="16,0,12,2">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="110"/>
@@ -195,7 +201,7 @@
           <ListView.ContextMenu>
             <ContextMenu>
               <MenuItem Header="Run in active session" Click="RunActive_Click"/>
-              <MenuItem Header="Run in all sessions…" Click="RunAll_Click"/>
+              <MenuItem Header="Run in selected sessions…" Click="RunSelected_Click"/>
               <Separator/>
               <MenuItem Header="New script" Command="{Binding AddCommand}"/>
               <MenuItem Header="Edit script" Command="{Binding EditCommand}"/>

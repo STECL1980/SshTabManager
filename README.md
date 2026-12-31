@@ -2,7 +2,7 @@
   <img src="docs/logo.png" alt="SSH TabManager" width="420">
 </p>
 
-# SSH TabManager (0.16)
+# SSH TabManager (0.17)
 
 WPF connection manager that runs Windows OpenSSH in a ConPTY and renders it with xterm.js in WebView2.
 Keyguard remains the key holder; no passwords or private keys are stored.
@@ -26,7 +26,16 @@ dotnet run --project .\SshTabManager.csproj
 
 ## Sessions and shortcuts
 Each connection opens in a tab of the main window.
-Ctrl+Tab / Ctrl+Shift+Tab: switch tabs, Ctrl+Shift+W: close tab, Ctrl+Shift+B: show/hide connections.
+Ctrl+Tab / Ctrl+Shift+Tab: switch tabs, Ctrl+Shift+W: close tab, Ctrl+Shift+B: show/hide connections, Ctrl+Shift+S: show/hide scripts.
+
+## Scripts
+The "Scripts" button above the tabs opens a list (name and first line; hover to see the whole script).
+Double-click or "Edit" opens a plain text editor. "Run in active session" sends the script to the visible tab;
+"Run in all sessions" asks first and sends it to every running session.
+- The script is typed into the shell and confirmed with Enter. It is not copied to the server as a file.
+- Do not run a script while a session waits for a password or a question: it would be taken as the answer.
+- In full screen programs (tmux) it is only inserted; if the program does not support bracketed paste (some editors and pagers), nothing is sent.
+- Scripts are stored as plain text in `data\scripts.json`. Do not put passwords or tokens into them.
 
 ## Clipboard
 - Selecting with the mouse copies; right click or Ctrl+V pastes. Ctrl+C copies if something is selected.

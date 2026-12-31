@@ -6,7 +6,7 @@ using System.Windows.Controls;
 
 namespace SshTabManager;
 
-public partial class TerminalView : UserControl, IDisposable
+public partial class TerminalView : UserControl, IDisposable, IScriptTarget
 {
     private const string Origin = "https://terminal.local/";
     private readonly ConPtySession _session = new();
@@ -15,14 +15,17 @@ public partial class TerminalView : UserControl, IDisposable
     private readonly string _executable;
     private readonly string _userDataFolder;
     private readonly IReadOnlyList<string> _arguments;
-    private bool _initialized, _started, _disposed;
+    private bool _initialized, _started, _ended, _disposed;
 
     public event Action? SessionEnded;
     public event Action<string>? ShortcutPressed;
+    /// <summary>A script was only inserted or not sent at all ("inserted" or "skipped").</summary>
+    public event Action<string>? ScriptHeldBack;
 
     public TerminalView(string executable, IReadOnlyList<string> arguments, string userDataFolder)
     {
         InitializeComponent();
+        SessionEnded += () => _ended = true;
         _userDataFolder = userDataFolder;
         _executable = executable;
         _arguments = arguments;
@@ -38,6 +41,16 @@ public partial class TerminalView : UserControl, IDisposable
             _initialized = true;
             await InitializeTerminalAsync();
         };
+    }
+
+    public string Title { get; set; } = "";
+
+    /// <summary>True once the process runs and until it ends.</summary>
+    public bool CanRun => _started && !_ended && !_closing.IsCancellationRequested;
+
+    public void Run(string script)
+    {
+        if (CanRun) Post(new { type = "run", text = script });
     }
 
     public void FocusTerminal()
@@ -152,6 +165,9 @@ public partial class TerminalView : UserControl, IDisposable
                         Post(new { type = "pasteConfirmed", text = confirmed });
                     FocusTerminal();
                 });
+                break;
+            case "script":
+                ScriptHeldBack?.Invoke(message.GetProperty("result").GetString() ?? "");
                 break;
             case "shortcut":
                 var name = message.GetProperty("name").GetString() ?? "";

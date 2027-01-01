@@ -3,8 +3,12 @@ using System.IO;
 namespace SshTabManager;
 
 /// <summary>Portable layout: all data lives in "data" next to the executable.</summary>
-public sealed record AppPaths(string DataDirectory, string? Warning)
+public sealed record AppPaths(string DataDirectory, Func<string>? WarningText)
 {
+    /// <summary>Built when it is shown, so that it uses the language from the settings.</summary>
+    public string? Warning => WarningText?.Invoke();
+    public string SettingsFile => Path.Combine(DataDirectory, "settings.json");
+    public string BackupDirectory => Path.Combine(DataDirectory, "backups");
     public string ConnectionsFile => Path.Combine(DataDirectory, "connections.json");
     public string ScriptsFile => Path.Combine(DataDirectory, "scripts.json");
     public string BrowserDirectory => Path.Combine(DataDirectory, "WebView2");
@@ -29,7 +33,8 @@ public sealed record AppPaths(string DataDirectory, string? Warning)
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            var warning = $"The program folder cannot be used for data. Using instead:\n{installed.DataDirectory}\n\n{ex.Message}";
+            var reason = ex.Message;
+            Func<string> warning = () => Loc.T("ProgramFolderUnusable", installed.DataDirectory, reason);
             if (previous == former && File.Exists(former))
             {
                 try
@@ -39,10 +44,11 @@ public sealed record AppPaths(string DataDirectory, string? Warning)
                 }
                 catch (Exception copy) when (copy is IOException or UnauthorizedAccessException)
                 {
-                    warning += $"\n\nConnections of the previous version could not be copied from:\n{former}\n{copy.Message}";
+                    var (first, detail) = (warning, copy.Message);
+                    warning = () => first() + "\n\n" + Loc.T("FormerNotCopied", former, detail);
                 }
             }
-            return installed with { Warning = warning };
+            return installed with { WarningText = warning };
         }
     }
 }

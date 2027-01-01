@@ -27,10 +27,10 @@ public static class SshCommandBuilder
     /// <summary>Returns null if the connection is usable, otherwise a message for the user.</summary>
     public static string? Validate(ConnectionItem c)
     {
-        if (string.IsNullOrWhiteSpace(c.Name)) return "Please enter a display name.";
-        if (!IsSafeTarget(c.Host) || c.Host.Contains('@')) return "Please enter a valid host (no spaces, no leading '-').";
-        if (!IsSafeTarget(c.User)) return "Please enter a valid username (no spaces, no leading '-').";
-        if (c.Port is < 1 or > 65535) return "The port must be between 1 and 65535.";
+        if (string.IsNullOrWhiteSpace(c.Name)) return Loc.T("NeedName");
+        if (!IsSafeTarget(c.Host) || c.Host.Contains('@')) return Loc.T("BadHost");
+        if (!IsSafeTarget(c.User)) return Loc.T("BadUser");
+        if (c.Port is < 1 or > 65535) return Loc.T("BadPort");
         try { CommandLine.Split(c.ExtraOptions ?? ""); }
         catch (FormatException ex) { return ex.Message; }
         return null;

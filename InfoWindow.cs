@@ -19,7 +19,7 @@ public sealed class InfoWindow : Window
 
     public InfoWindow()
     {
-        Title = "About SSH TabManager";
+        Title = Loc.T("TipAbout");
         Width = 440; SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -42,16 +42,16 @@ public sealed class InfoWindow : Window
 
         var close = new Button
         {
-            Content = "Close", IsDefault = true, IsCancel = true, MinWidth = 90,
+            Content = Loc.T("Close"), IsDefault = true, IsCancel = true, MinWidth = 90,
             HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0)
         };
 
         var panel = new StackPanel { Margin = new Thickness(20) };
         panel.Children.Add(new TextBlock { Text = "SSH TabManager", FontSize = 20, FontWeight = FontWeights.SemiBold });
-        panel.Children.Add(new TextBlock { Text = $"Version {version}", Margin = new Thickness(0, 2, 0, 12) });
+        panel.Children.Add(new TextBlock { Text = Loc.T("Version", version), Margin = new Thickness(0, 2, 0, 12) });
         panel.Children.Add(new TextBlock
         {
-            Text = "SSH sessions in tabs, using Windows OpenSSH and the Keyguard SSH agent.",
+            Text = Loc.T("AboutText"),
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12)
         });
         panel.Children.Add(link);
@@ -65,7 +65,7 @@ public sealed class InfoWindow : Window
         try { Process.Start(new ProcessStartInfo(RepositoryUrl) { UseShellExecute = true }); }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
         {
-            MessageWindow.Show(this, $"Could not open the browser. The address is:\n{RepositoryUrl}\n\n{ex.Message}");
+            MessageWindow.Show(this, Loc.T("BrowserFailed", RepositoryUrl, ex.Message));
         }
     }
 }

@@ -34,7 +34,7 @@ public static partial class ScriptPlaceholders
                 _ => connection.Name
             };
             if (value.Any(c => char.IsControl(c) || Unsafe.Contains(c)))
-                throw new ArgumentException($"The {field} of '{connection.Name}' contains characters that the shell would interpret. Nothing was sent.");
+                throw new ArgumentException(Loc.T("UnsafeValue", "{{" + field + "}}", connection.Name));
             return value;
         });
 }

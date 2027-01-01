@@ -18,8 +18,8 @@ public sealed class TextEntryWindow : Window
         Loaded += (_, _) => { _text.Focus(); _text.SelectAll(); };
         panel.Children.Add(_text);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        var ok = new Button { Content = "OK", IsDefault = true, MinWidth = 75, Margin = new Thickness(3) };
-        var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 75, Margin = new Thickness(3) };
+        var ok = new Button { Content = Loc.T("Ok"), IsDefault = true, MinWidth = 75, Margin = new Thickness(3) };
+        var cancel = new Button { Content = Loc.T("Cancel"), IsCancel = true, MinWidth = 75, Margin = new Thickness(3) };
         ok.Click += (_, _) => DialogResult = true;
         buttons.Children.Add(ok); buttons.Children.Add(cancel); panel.Children.Add(buttons);
         Content = panel;

@@ -27,7 +27,7 @@ public static class ScriptTransfer
     /// <summary>Reads a file. Throws InvalidDataException if it is not a script file.</summary>
     public static List<ScriptItem> Read(string path)
     {
-        if (new FileInfo(path).Length > MaxFileSize) throw new InvalidDataException("The file is too large.");
+        if (new FileInfo(path).Length > MaxFileSize) throw new InvalidDataException(Loc.T("FileTooLarge"));
         try { return IsXml(path) ? FromXml(path) : FromJson(File.ReadAllText(path)); }
         catch (Exception ex) when (ex is JsonException or XmlException)
         {
@@ -71,7 +71,7 @@ public static class ScriptTransfer
         using var document = JsonDocument.Parse(json);
         if (document.RootElement.ValueKind != JsonValueKind.Object ||
             !document.RootElement.EnumerateObject().Any(p => p.Name.Equals("Scripts", StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidDataException("The file contains no script list.");
+            throw new InvalidDataException(Loc.T("NoScriptList"));
         return document.RootElement.Deserialize<ScriptData>(Json)!.Scripts ?? [];
     }
 
@@ -79,7 +79,7 @@ public static class ScriptTransfer
     {
         using var reader = XmlReader.Create(path, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
         var root = XDocument.Load(reader).Root;
-        if (root?.Name.LocalName != RootName) throw new InvalidDataException("This is not a script export.");
+        if (root?.Name.LocalName != RootName) throw new InvalidDataException(Loc.T("NotAScriptExport"));
         return root.Elements("Script")
             .Select(x => new ScriptItem { Name = (string?)x.Attribute("name") ?? "", Text = x.Value,
                 Confirm = string.Equals((string?)x.Attribute("confirm"), "true", StringComparison.OrdinalIgnoreCase)

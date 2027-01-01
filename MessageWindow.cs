@@ -18,14 +18,14 @@ public sealed class MessageWindow : Window
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         if (question)
         {
-            var yes = new Button { Content = "Yes", MinWidth = 85, Margin = new Thickness(3) };
+            var yes = new Button { Content = Loc.T("Yes"), MinWidth = 85, Margin = new Thickness(3) };
             yes.Click += (_, _) => DialogResult = true;
             buttons.Children.Add(yes);
         }
         // "No" is the default, so that pressing Enter never deletes or ends anything.
         buttons.Children.Add(new Button
         {
-            Content = question ? "No" : "OK", IsDefault = true, IsCancel = true, MinWidth = 85, Margin = new Thickness(3)
+            Content = Loc.T(question ? "No" : "Ok"), IsDefault = true, IsCancel = true, MinWidth = 85, Margin = new Thickness(3)
         });
 
         var panel = new StackPanel { Margin = new Thickness(20) };

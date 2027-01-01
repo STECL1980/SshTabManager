@@ -61,7 +61,7 @@ public sealed class MainViewModel : Observable
     private readonly IDialogService _dialogs;
     private readonly AppData _data;
     private TreeNode? _selected;
-    private string _status;
+    private Func<string> _status;
 
     public MainViewModel(ConnectionStore store, IDialogService dialogs)
     {
@@ -69,7 +69,8 @@ public sealed class MainViewModel : Observable
         _dialogs = dialogs;
         (_data, var warning) = store.Load();
         LoadWarning = warning;
-        _status = $"Loaded {_data.Connections.Count} connection(s) · local configuration";
+        var loaded = _data.Connections.Count;
+        _status = () => Loc.T("Loaded", loaded);
 
         AddConnectionCommand = new(AddConnection);
         AddFolderCommand = new(() => AddFolder(""));
@@ -111,7 +112,14 @@ public sealed class MainViewModel : Observable
         }
     }
 
-    public string Status { get => _status; private set { _status = value; Raise(); } }
+    public string Status => _status();
+
+    private void SetStatus(Func<string> text) { _status = text; Raise(nameof(Status)); }
+
+    /// <summary>Called after the language has changed.</summary>
+    public void Relocalize() { Raise(nameof(Status)); Raise(nameof(SelectedName)); Raise(nameof(SelectedTarget)); }
+
+    public AppData Data => _data;
 
     public string SelectedName => Selected switch
     {
@@ -122,9 +130,9 @@ public sealed class MainViewModel : Observable
 
     public string SelectedTarget => Selected switch
     {
-        ConnectionNode { Item: var c } => $"{c.User}@{c.Host} · port {c.Port} · folder: {c.Folder}",
-        FolderNode f => $"Folder: {f.Path}",
-        _ => "No connection selected"
+        ConnectionNode { Item: var c } => Loc.T("PortAndFolder", c.User, c.Host, c.Port, c.Folder),
+        FolderNode f => Loc.T("FolderPrefix", f.Path),
+        _ => Loc.T("NoSelection")
     };
 
     private void AddConnection()
@@ -138,7 +146,7 @@ public sealed class MainViewModel : Observable
                 _ => ConnectionStore.DefaultFolder
             }
         };
-        if (!_dialogs.EditConnection(item, "New connection")) return;
+        if (!_dialogs.EditConnection(item, Loc.T("NewConnection"))) return;
         _data.Connections.Add(item);
         Commit(item, null);
     }
@@ -147,7 +155,7 @@ public sealed class MainViewModel : Observable
     {
         if (Selected is not ConnectionNode { Item: var original }) return;
         var copy = original.Clone();
-        if (!_dialogs.EditConnection(copy, "Edit connection")) return;
+        if (!_dialogs.EditConnection(copy, Loc.T("EditConnection"))) return;
         _data.Connections[_data.Connections.IndexOf(original)] = copy;
         Commit(copy, null);
     }
@@ -160,13 +168,13 @@ public sealed class MainViewModel : Observable
         var name = _dialogs.AskFolderName(title, current)?.Trim();
         if (string.IsNullOrEmpty(name)) return null;
         if (!name.Contains(FolderTree.Separator)) return name;
-        _dialogs.Warn("A folder name must not contain '/'.");
+        _dialogs.Warn(Loc.T("NoSlash"));
         return null;
     }
 
     private void AddFolder(string parent)
     {
-        if (AskValidFolderName(parent.Length == 0 ? "New folder" : "New subfolder", "") is not { } name) return;
+        if (AskValidFolderName(Loc.T(parent.Length == 0 ? "NewFolder" : "NewSubfolder"), "") is not { } name) return;
         var path = FolderTree.Combine(parent, name);
         _data.Folders.Add(path);
         Commit(null, path);
@@ -174,7 +182,7 @@ public sealed class MainViewModel : Observable
 
     private void RenameFolder()
     {
-        if (Selected is not FolderNode f || AskValidFolderName("Rename folder", f.Name) is not { } name || name == f.Name) return;
+        if (Selected is not FolderNode f || AskValidFolderName(Loc.T("RenameFolder"), f.Name) is not { } name || name == f.Name) return;
         Relocate(f.Path, FolderTree.Combine(FolderTree.Parent(f.Path), name));
     }
 
@@ -224,18 +232,19 @@ public sealed class MainViewModel : Observable
         switch (Selected)
         {
             case ConnectionNode n:
-                if (!_dialogs.Confirm($"Delete connection '{n.Item.Name}'?")) return;
+                if (!_dialogs.Confirm(Loc.T("AskDeleteConnection", n.Item.Name))) return;
                 _data.Connections.Remove(n.Item);
                 break;
             case FolderNode f when IsChangeableFolder():
                 if (_data.Connections.Any(c => FolderTree.IsSameOrBelow(c.Folder, f.Path)))
                 {
-                    _dialogs.Warn("Move or delete the connections in this folder and its subfolders first.");
+                    _dialogs.Warn(Loc.T("FolderNotEmpty"));
                     return;
                 }
                 var subfolders = _data.Folders.Count(p => FolderTree.IsSameOrBelow(p, f.Path)) - 1;
-                var extra = subfolders > 0 ? $" and {subfolders} empty subfolder(s)" : "";
-                if (!_dialogs.Confirm($"Delete folder '{f.Name}'{extra}?")) return;
+                if (!_dialogs.Confirm(subfolders > 0
+                        ? Loc.T("AskDeleteFolderSub", f.Name, subfolders)
+                        : Loc.T("AskDeleteFolder", f.Name))) return;
                 _data.Folders.RemoveAll(p => FolderTree.IsSameOrBelow(p, f.Path));
                 break;
             default:
@@ -256,11 +265,12 @@ public sealed class MainViewModel : Observable
         try
         {
             ConnectionTransfer.Export(_data, path);
-            Status = $"Exported {_data.Connections.Count} connection(s)";
+            var count = _data.Connections.Count;
+            SetStatus(() => Loc.T("ExportedConnections", count));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            _dialogs.Warn($"Export failed:\n{ex.Message}");
+            _dialogs.Warn(Loc.T("ExportFailed", ex.Message));
         }
     }
 
@@ -271,39 +281,61 @@ public sealed class MainViewModel : Observable
         try { source = ConnectionTransfer.Read(path); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            _dialogs.Warn($"Import failed:\n{ex.Message}");
+            _dialogs.Warn(Loc.T("ImportFailed", ex.Message));
             return;
         }
 
-        // Extra options such as ProxyCommand start programs on this computer.
-        var risky = source.Connections.Where(c => !string.IsNullOrWhiteSpace(c.ExtraOptions)).ToList();
-        if (risky.Count > 0 && !_dialogs.Confirm(
-                $"{risky.Count} connection(s) contain extra OpenSSH options. Such options can run programs on this computer:\n\n" +
-                string.Join("\n", risky.Take(5).Select(c => $"{c.Name}: {c.ExtraOptions}")) +
-                (risky.Count > 5 ? "\n…" : "") +
-                "\n\nKeep these options? Choose No to import the connections without them."))
-            foreach (var connection in risky) connection.ExtraOptions = null;
-
+        ReviewExtraOptions(source);
         var result = ConnectionTransfer.Merge(_data, source);
         Commit(null, null);
-        _dialogs.Warn($"Imported: {result.Added}\nAlready present: {result.Duplicates}\nInvalid (skipped): {result.Invalid}");
+        _dialogs.Warn(Loc.T("ImportResult", result.Added, result.Duplicates, result.Invalid));
     }
 
-    private void Commit(ConnectionItem? select, string? selectFolder, IEnumerable<string>? collapsed = null)
+    /// <summary>Extra options such as ProxyCommand start programs on this computer: ask before taking them over.</summary>
+    public void ReviewExtraOptions(AppData source)
+    {
+        var risky = source.Connections.Where(c => !string.IsNullOrWhiteSpace(c.ExtraOptions)).ToList();
+        var list = string.Join("\n", risky.Take(5).Select(c => $"{c.Name}: {c.ExtraOptions}")) + (risky.Count > 5 ? "\n…" : "");
+        if (risky.Count > 0 && !_dialogs.Confirm(Loc.T("RiskyOptions", risky.Count, list)))
+            foreach (var connection in risky) connection.ExtraOptions = null;
+    }
+
+    /// <summary>Adds what is missing and returns the number of new connections.</summary>
+    public int AddFrom(AppData source)
+    {
+        var result = ConnectionTransfer.Merge(_data, source);
+        Commit(null, null);
+        return result.Added;
+    }
+
+    /// <summary>Replaces all connections and folders; false if that could not be saved.</summary>
+    public bool ReplaceWith(AppData source)
+    {
+        _data.Connections = source.Connections.Where(c => SshCommandBuilder.Validate(c) is null).ToList();
+        _data.Folders = source.Folders.ToList();
+        Selected = null;
+        return Commit(null, null);
+    }
+
+    private bool Commit(ConnectionItem? select, string? selectFolder, IEnumerable<string>? collapsed = null)
     {
         var closed = (collapsed ?? CollapsedFolders()).ToList();
         ConnectionStore.Normalize(_data);
+        var saved = false;
         try
         {
             _store.Save(_data);
-            Status = $"Saved locally · {_data.Connections.Count} connection(s)";
+            var count = _data.Connections.Count;
+            SetStatus(() => Loc.T("SavedConnections", count));
+            saved = true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Status = "NOT saved";
-            _dialogs.Warn($"Could not save the configuration:\n{ex.Message}");
+            SetStatus(() => Loc.T("NotSaved"));
+            _dialogs.Warn(Loc.T("SaveFailed", ex.Message));
         }
         Rebuild(select, selectFolder, closed);
+        return saved;
     }
 
     private IEnumerable<FolderNode> AllFolders(IEnumerable<TreeNode> nodes) =>

@@ -25,7 +25,7 @@ public sealed class ScriptItem
             var lines = Lines();
             var shown = lines.Take(PreviewLines).Select(l => l.Length > PreviewWidth ? l[..PreviewWidth] + "…" : l);
             var rest = lines.Length - PreviewLines;
-            return string.Join("\n", shown) + (rest > 0 ? $"\n… {rest} more line(s)" : "");
+            return string.Join("\n", shown) + (rest > 0 ? "\n" + Loc.T("MoreLines", rest) : "");
         }
     }
 
@@ -71,12 +71,12 @@ public sealed class ScriptStore(string dataFile)
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _canSave = false;
-            return (new(), $"Could not read the scripts. Saving them is disabled.\n{ex.Message}");
+            return (new(), Loc.T("ScriptsUnreadable", ex.Message));
         }
 
         try
         {
-            var data = JsonSerializer.Deserialize<ScriptData>(json) ?? throw new JsonException("The file contains no data.");
+            var data = JsonSerializer.Deserialize<ScriptData>(json) ?? throw new JsonException(Loc.T("NoData"));
             var scripts = (data.Scripts ?? []).Where(s => s is not null).ToList();
             foreach (var s in scripts) { s.Name ??= ""; s.Text ??= ""; }
             return (scripts, null);
@@ -88,16 +88,16 @@ public sealed class ScriptStore(string dataFile)
             catch (Exception copy) when (copy is IOException or UnauthorizedAccessException)
             {
                 _canSave = false;
-                return (new(), $"The scripts file is damaged and could not be backed up. Saving is disabled.\n{copy.Message}");
+                return (new(), Loc.T("ScriptsNoBackup", copy.Message));
             }
-            return (new(), $"The scripts file is damaged. A copy was saved as:\n{backup}\n\n{ex.Message}");
+            return (new(), Loc.T("ScriptsDamaged", backup, ex.Message));
         }
     }
 
     /// <summary>Writes to a temporary file first; the previous version is kept as *.bak.</summary>
     public void Save(IEnumerable<ScriptItem> scripts)
     {
-        if (!_canSave) throw new IOException("Saving is disabled because the existing scripts file could not be read.");
+        if (!_canSave) throw new IOException(Loc.T("SaveDisabled"));
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(dataFile))!);
         var temp = dataFile + ".tmp";
         File.WriteAllText(temp, JsonSerializer.Serialize(new ScriptData { Scripts = scripts.ToList() }, Options));

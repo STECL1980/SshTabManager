@@ -26,7 +26,7 @@ public static class ConnectionTransfer
     /// <summary>Reads a file. Throws InvalidDataException if it is not a connection file.</summary>
     public static AppData Read(string path)
     {
-        if (new FileInfo(path).Length > MaxFileSize) throw new InvalidDataException("The file is too large.");
+        if (new FileInfo(path).Length > MaxFileSize) throw new InvalidDataException(Loc.T("FileTooLarge"));
         try
         {
             return ConnectionStore.Normalize(IsXml(path) ? FromXml(path) : FromJson(File.ReadAllText(path)));
@@ -63,7 +63,7 @@ public static class ConnectionTransfer
         using var document = JsonDocument.Parse(json);
         if (document.RootElement.ValueKind != JsonValueKind.Object ||
             !document.RootElement.EnumerateObject().Any(p => p.Name.Equals("Connections", StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidDataException("The file contains no connection list.");
+            throw new InvalidDataException(Loc.T("NoConnectionList"));
         return document.RootElement.Deserialize<AppData>(Json)!;
     }
 
@@ -84,7 +84,7 @@ public static class ConnectionTransfer
     {
         using var reader = XmlReader.Create(path, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
         var root = XDocument.Load(reader).Root;
-        if (root?.Name.LocalName is not (RootName or FormerRootName)) throw new InvalidDataException("This is not a SSH TabManager export.");
+        if (root?.Name.LocalName is not (RootName or FormerRootName)) throw new InvalidDataException(Loc.T("NotAnExport"));
         return new AppData
         {
             Folders = root.Elements("Folders").Elements("Folder").Select(f => f.Value).ToList(),

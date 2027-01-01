@@ -41,7 +41,7 @@ public static class CommandLine
             }
             else { current.Append(ch); hasToken = true; }
         }
-        if (quoted) throw new FormatException("Unterminated quote in extra OpenSSH options.");
+        if (quoted) throw new FormatException(Loc.T("OpenQuote"));
         if (hasToken) result.Add(current.ToString());
         return result;
     }

@@ -25,7 +25,7 @@ public sealed class TargetSelection : Observable
         }
 
         public string Path { get; }
-        public string Label => $"{(Path.Length == 0 ? "All sessions" : Path)} ({_members.Count})";
+        public string Label => $"{(Path.Length == 0 ? Loc.T("AllSessions") : Path)} ({_members.Count})";
 
         /// <summary>null if only some of the sessions are selected.</summary>
         public bool? IsChecked

@@ -32,7 +32,7 @@ public partial class TerminalView : UserControl, IDisposable, IScriptTarget
         _session.OutputReceived += OnOutput; // subscribed before the process starts
         _session.Exited += code => Dispatcher.BeginInvoke(() =>
         {
-            Post(new { type = "notice", text = $"[session ended, exit code {code}]" });
+            Post(new { type = "notice", text = Loc.T("SessionEndedNotice", code) });
             SessionEnded?.Invoke();
         });
         Loaded += async (_, _) =>
@@ -92,7 +92,7 @@ public partial class TerminalView : UserControl, IDisposable, IScriptTarget
             {
                 _closing.Cancel();
                 _session.Dispose();
-                SessionLabel.Text = "The terminal view crashed. Please close this tab and reconnect.";
+                SessionLabel.Text = Loc.T("TerminalCrashed");
                 SessionEnded?.Invoke();
             };
             core.WebMessageReceived += OnWebMessage;
@@ -101,7 +101,7 @@ public partial class TerminalView : UserControl, IDisposable, IScriptTarget
         catch (Exception ex)
         {
             if (_closing.IsCancellationRequested) return;
-            MessageWindow.Show(Window.GetWindow(this), $"Could not start the terminal view (is the WebView2 Runtime installed?)\n{ex.Message}", "Terminal error");
+            MessageWindow.Show(Window.GetWindow(this), Loc.T("TerminalStartFailed", ex.Message), Loc.T("TerminalError"));
             SessionEnded?.Invoke();
         }
     }
@@ -139,7 +139,7 @@ public partial class TerminalView : UserControl, IDisposable, IScriptTarget
                 }
                 catch (Exception ex)
                 {
-                    Post(new { type = "notice", text = $"Could not start the session: {ex.Message}" });
+                    Post(new { type = "notice", text = Loc.T("SessionStartFailed", ex.Message) });
                     SessionEnded?.Invoke();
                 }
                 break;

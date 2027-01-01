@@ -2,7 +2,7 @@
   <img src="docs/logo.png" alt="SSH TabManager" width="420">
 </p>
 
-# SSH TabManager (0.20)
+# SSH TabManager (0.21)
 
 Source: [STECL1980/SshTabManager](https://github.com/STECL1980/SshTabManager/)
 
@@ -42,7 +42,7 @@ The search box filters by name and script text.
   `{{?Label}}` is asked before the run (same answer for all sessions) and inserted exactly as typed, so quote it
   in the script if it may contain spaces. Other braces such as `{{.Names}}` stay unchanged.
   If a connection value contains characters the shell would interpret, nothing is sent.
-- Import and export (JSON or XML) are in the context menu of the list. Import only adds; a different script with
+- Import and export (JSON or XML) are in the settings. Import only adds; a different script with
   a known name gets a number. Read imported scripts before running them.
 - The script is typed into the shell and confirmed with Enter. It is not copied to the server as a file.
 - Do not run a script while a session waits for a password or a question: it would be taken as the answer.
@@ -58,12 +58,20 @@ The search box filters by name and script text.
 - OSC 52: programs on the server may set (never read) the clipboard, only from the visible tab.
   Whether the sequence passes ConPTY depends on the Windows version.
 
-## Theme
-Follows the Windows app mode (light/dark), also while running: WPF Fluent theme (`ThemeMode="System"`) for the application. The terminal is always dark.
+## Settings
+The gear button opens the settings. Every change takes effect and is saved at once (`data\settings.json`).
+- Language: system language (German, otherwise English), Deutsch or English. Messages from `ssh` and the server stay as they are.
+- Color scheme: light, dark or follow Windows (WPF Fluent `ThemeMode`). The terminal is always dark.
+- Import and export of connections and of scripts, and the full backup.
+
+## Backup
+"Create backup" writes connections, folders, scripts and settings into one JSON file (not encrypted).
+"Restore" either adds what is missing or replaces everything; before replacing, the current state is saved
+to `data\backups`.
 
 ## Folders
 Folders can be nested (stored as paths such as `Servers/Production`). Right-click for new, rename and delete.
-Import and export are in the same context menu.
+Import and export are in the settings.
 Drag connections and folders to move them; drop a folder on empty space to move it to the top level.
 `Servers` is the default folder and cannot be renamed, moved or deleted.
 

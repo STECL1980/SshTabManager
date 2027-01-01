@@ -7,7 +7,8 @@ public sealed class SessionTab(string title, object view) : Observable
     private bool _running = true;
     public string Title { get; } = title;
     public object View { get; } = view;
-    public string Header => IsRunning ? Title : Title + " (ended)";
+    public string Header => IsRunning ? Title : Title + " " + Loc.T("Ended");
+    public void Relocalize() => Raise(nameof(Header));
     public bool IsRunning { get => _running; set { _running = value; Raise(); Raise(nameof(Header)); } }
 }
 

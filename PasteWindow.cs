@@ -11,13 +11,13 @@ public sealed class PasteWindow : Window
 
     private PasteWindow(string text, int removed)
     {
-        Title = "Paste";
+        Title = Loc.T("Paste");
         Width = 680; Height = 440; MinWidth = 420; MinHeight = 260;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         SetResourceReference(BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
 
-        var hint = "This text will run on the server immediately. Check it before you continue.";
-        if (removed > 0) hint += $"\n{removed} invisible control character(s) were removed.";
+        var hint = Loc.T("PasteHint");
+        if (removed > 0) hint += "\n" + Loc.T("PasteRemoved", removed);
         var label = new TextBlock { Text = hint, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) };
 
         _text = new TextBox
@@ -30,10 +30,10 @@ public sealed class PasteWindow : Window
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
 
-        var run = new Button { Content = "Run", MinWidth = 90, Margin = new Thickness(3) };
+        var run = new Button { Content = Loc.T("Run"), MinWidth = 90, Margin = new Thickness(3) };
         run.Click += (_, _) => DialogResult = true;
         // Cancel is the default and has the focus, so that a stray Enter runs nothing.
-        var cancel = new Button { Content = "Cancel", IsDefault = true, IsCancel = true, MinWidth = 90, Margin = new Thickness(3) };
+        var cancel = new Button { Content = Loc.T("Cancel"), IsDefault = true, IsCancel = true, MinWidth = 90, Margin = new Thickness(3) };
         var buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,

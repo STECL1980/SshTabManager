@@ -25,14 +25,14 @@ public sealed class ScriptValuesDialog : Window
             fields.Children.Add(box);
         }
 
-        var run = new Button { Content = "Run", IsDefault = true, MinWidth = 90, Margin = new Thickness(3) };
+        var run = new Button { Content = Loc.T("Run"), IsDefault = true, MinWidth = 90, Margin = new Thickness(3) };
         run.Click += (_, _) =>
         {
             // An empty value can change what a command does (rm -r /var/{{?folder}}).
             if (_fields.FirstOrDefault(f => string.IsNullOrWhiteSpace(f.Box.Text)).Box is { } empty) empty.Focus();
             else DialogResult = true;
         };
-        var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 90, Margin = new Thickness(3) };
+        var cancel = new Button { Content = Loc.T("Cancel"), IsCancel = true, MinWidth = 90, Margin = new Thickness(3) };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         buttons.Children.Add(run);
         buttons.Children.Add(cancel);

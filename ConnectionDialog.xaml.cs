@@ -28,7 +28,7 @@ public partial class ConnectionDialog : Window
         };
         if (SshCommandBuilder.Validate(candidate) is { } error)
         {
-            MessageWindow.Show(this, error, "Invalid connection");
+            MessageWindow.Show(this, error, Loc.T("InvalidConnection"));
             return;
         }
         _item.Name = candidate.Name; _item.Host = candidate.Host; _item.User = candidate.User;

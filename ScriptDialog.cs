@@ -30,24 +30,24 @@ public sealed class ScriptDialog : Window
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
-        _confirm = new CheckBox { Content = "Ask before running", IsChecked = item.Confirm, Margin = new Thickness(0, 8, 0, 0) };
+        _confirm = new CheckBox { Content = Loc.T("AskBeforeRunning"), IsChecked = item.Confirm, Margin = new Thickness(0, 8, 0, 0) };
         _originalConfirm = item.Confirm;
         _originalName = _name.Text;
         _originalText = _text.Text;
 
         var top = new StackPanel();
-        top.Children.Add(new TextBlock { Text = "Name" });
+        top.Children.Add(new TextBlock { Text = Loc.T("Name") });
         top.Children.Add(_name);
-        top.Children.Add(new TextBlock { Text = "Script (stored as plain text: do not enter passwords). Placeholders: {{host}} {{user}} {{port}} {{name}} {{?Label}}", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) });
+        top.Children.Add(new TextBlock { Text = Loc.T("ScriptLabel"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) });
 
-        var save = new Button { Content = "Save", IsDefault = true, MinWidth = 90, Margin = new Thickness(3) };
+        var save = new Button { Content = Loc.T("Save"), IsDefault = true, MinWidth = 90, Margin = new Thickness(3) };
         save.Click += (_, _) =>
         {
             var name = _name.Text.Trim();
             var script = ScriptText.Clean(_text.Text);
             if (name.Length == 0 || string.IsNullOrWhiteSpace(script))
             {
-                MessageWindow.Show(this, "Please enter a name and a script.", "Incomplete script");
+                MessageWindow.Show(this, Loc.T("ScriptsNeedNameAndText"), Loc.T("IncompleteScript"));
                 return;
             }
             item.Name = name;
@@ -55,7 +55,7 @@ public sealed class ScriptDialog : Window
             item.Confirm = _confirm.IsChecked == true;
             DialogResult = true;
         };
-        var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 90, Margin = new Thickness(3) };
+        var cancel = new Button { Content = Loc.T("Cancel"), IsCancel = true, MinWidth = 90, Margin = new Thickness(3) };
         var buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
@@ -81,7 +81,7 @@ public sealed class ScriptDialog : Window
     {
         var changed = _name.Text != _originalName || _text.Text != _originalText || _confirm.IsChecked != _originalConfirm;
         if (DialogResult != true && changed)
-            e.Cancel = !MessageWindow.Show(this, "Discard your changes?", "Confirm", question: true);
+            e.Cancel = !MessageWindow.Show(this, Loc.T("DiscardChanges"), Loc.T("Confirm"), question: true);
         base.OnClosing(e);
     }
 }

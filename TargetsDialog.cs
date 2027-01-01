@@ -10,23 +10,23 @@ public sealed class TargetsDialog : Window
 {
     public TargetsDialog(string scriptName, TargetSelection selection)
     {
-        Title = $"Run '{scriptName}' in…";
+        Title = Loc.T("RunIn", scriptName);
         Width = 460; SizeToContent = SizeToContent.Height; MaxHeight = 600;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         SetResourceReference(BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
 
         var list = new StackPanel();
-        list.Children.Add(Heading("By folder"));
+        list.Children.Add(Heading(Loc.T("ByFolder")));
         foreach (var group in selection.Groups) list.Children.Add(Box(group, nameof(group.IsChecked), group.Label));
-        list.Children.Add(Heading("Sessions"));
+        list.Children.Add(Heading(Loc.T("Sessions")));
         foreach (var session in selection.Sessions)
             list.Children.Add(Box(session, nameof(session.IsSelected), $"{session.Title}  ·  {session.Folder}"));
 
-        var run = new Button { Content = "Run", MinWidth = 90, Margin = new Thickness(3) };
+        var run = new Button { Content = Loc.T("Run"), MinWidth = 90, Margin = new Thickness(3) };
         run.SetBinding(IsEnabledProperty, new Binding(nameof(selection.HasSelection)) { Source = selection, Mode = BindingMode.OneWay });
         run.Click += (_, _) => DialogResult = true;
-        var cancel = new Button { Content = "Cancel", IsDefault = true, IsCancel = true, MinWidth = 90, Margin = new Thickness(3) };
+        var cancel = new Button { Content = Loc.T("Cancel"), IsDefault = true, IsCancel = true, MinWidth = 90, Margin = new Thickness(3) };
         var buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,

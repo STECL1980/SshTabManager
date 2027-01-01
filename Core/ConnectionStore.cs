@@ -20,12 +20,12 @@ public sealed class ConnectionStore(string dataFile)
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _canSave = false;
-            return (Normalize(new AppData()), $"Could not read the configuration. Saving is disabled.\n{ex.Message}");
+            return (Normalize(new AppData()), Loc.T("ConfigUnreadable", ex.Message));
         }
 
         try
         {
-            var data = JsonSerializer.Deserialize<AppData>(json) ?? throw new JsonException("The file contains no data.");
+            var data = JsonSerializer.Deserialize<AppData>(json) ?? throw new JsonException(Loc.T("NoData"));
             return (Normalize(data), null);
         }
         catch (JsonException ex)
@@ -35,16 +35,16 @@ public sealed class ConnectionStore(string dataFile)
             catch (Exception copy) when (copy is IOException or UnauthorizedAccessException)
             {
                 _canSave = false;
-                return (Normalize(new AppData()), $"The configuration is damaged and could not be backed up. Saving is disabled.\n{copy.Message}");
+                return (Normalize(new AppData()), Loc.T("ConfigNoBackup", copy.Message));
             }
-            return (Normalize(new AppData()), $"The configuration is damaged. A copy was saved as:\n{backup}\n\n{ex.Message}");
+            return (Normalize(new AppData()), Loc.T("ConfigDamaged", backup, ex.Message));
         }
     }
 
     /// <summary>Writes to a temporary file first; the previous version is kept as *.bak.</summary>
     public void Save(AppData data)
     {
-        if (!_canSave) throw new IOException("Saving is disabled because the existing configuration could not be read.");
+        if (!_canSave) throw new IOException(Loc.T("SaveDisabled"));
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(dataFile))!);
         var temp = dataFile + ".tmp";
         File.WriteAllText(temp, JsonSerializer.Serialize(data, Options));

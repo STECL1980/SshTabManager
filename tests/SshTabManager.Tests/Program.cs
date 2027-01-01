@@ -354,6 +354,84 @@ scriptDialogs.Edit = s => { s.Name = "df"; s.Text = "df -h"; };
 cf.AddCommand.Execute(null);
 Check("new script stays visible", cf.Search == "" && cf.Selected?.Name == "df");
 
+// --- languages ---
+Check("system language, otherwise English", Loc.Resolve("system", "de") == "de" && Loc.Resolve("system", "fr") == "en"
+    && Loc.Resolve("en", "de") == "en" && Loc.Resolve("de", "en") == "de" && Loc.Resolve("xx", "en") == "en");
+static string Holes(string t) => string.Join(",", System.Text.RegularExpressions.Regex.Matches(t, @"\{\d\}").Select(m => m.Value).Order());
+var broken = Loc.Texts.Where(t => t.Value.En.Length == 0 || t.Value.De.Length == 0 || Holes(t.Value.En) != Holes(t.Value.De)).Select(t => t.Key).ToList();
+Check("every text exists in both languages with the same values " + string.Join(" ", broken), broken.Count == 0);
+var sources = new DirectoryInfo(AppContext.BaseDirectory);
+while (sources is not null && !File.Exists(Path.Combine(sources.FullName, "SshTabManager.csproj"))) sources = sources.Parent;
+var used = Directory.GetFiles(sources!.FullName, "*.*", SearchOption.AllDirectories)
+    .Where(f => (f.EndsWith(".cs") || f.EndsWith(".xaml")) && !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}tests{Path.DirectorySeparatorChar}"))
+    .SelectMany(f => System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(f),
+            @"(?:Loc\.T\(|Choice\()""(\w+)""|\{local:T (\w+)\}|Loc\.T\([^;\n]*?\? ""([A-Z]\w+)"" : ""([A-Z]\w+)""")
+        .SelectMany(m => m.Groups.Cast<System.Text.RegularExpressions.Group>().Skip(1).Where(g => g.Success).Select(g => g.Value)))
+    .Distinct().ToList();
+var unknown = used.Where(k => !Loc.Texts.ContainsKey(k)).ToList();
+Check($"all {used.Count} referenced keys exist " + string.Join(" ", unknown), used.Count > 80 && unknown.Count == 0);
+Loc.Current.Use("de");
+Check("placeholders in a text survive formatting", Loc.T("ScriptLabel").Contains("{{host}}") && Loc.T("EndSession", "web {1}") == "Sitzung „web {1}“ beenden?");
+var german = new SessionTabs().Open("db", new object()); german.IsRunning = false;
+Check("tab header is translated", german.Header == "db (beendet)");
+ph.Relocalize();
+Loc.Current.Use("en");
+
+// --- settings ---
+var settingsFile = Path.Combine(dir, "settings", "settings.json");
+var warned = 0; var changes = 0;
+var settings = new SettingsViewModel(settingsFile, _ => warned++);
+settings.Changed += () => changes++;
+Check("defaults follow the system", settings.Language == "system" && settings.IsSystemTheme && !File.Exists(settingsFile));
+settings.Language = "de"; settings.IsDark = true;
+var reread = new SettingsViewModel(settingsFile, _ => warned++);
+Check("every change is saved at once", reread.Language == "de" && reread.Theme == "dark" && changes == 2);
+settings.IsDark = false; settings.Language = null!; // what deselecting a control sends
+Check("deselecting changes nothing", settings.Theme == "dark" && settings.Language == "de" && changes == 2);
+File.WriteAllText(settingsFile, "{ \"Language\": \"xx\", \"Theme\": 5 }");
+Check("damaged settings mean defaults", new SettingsViewModel(settingsFile, _ => warned++).Language == "system" && warned == 0);
+
+// --- backup ---
+var backupFile = Path.Combine(dir, "backup.json");
+var safetyDir = Path.Combine(dir, "backups");
+var bDialogs = new FakeDialogs { Edit = c => { c.Name = "one"; c.Host = "h1"; c.User = "u"; } };
+var bMain = new MainViewModel(new ConnectionStore(Path.Combine(dir, "b", "connections.json")), bDialogs);
+var bScripts = new ScriptsViewModel(new ScriptStore(Path.Combine(dir, "b", "scripts.json")), scriptDialogs, () => null, () => []);
+var bSettings = new SettingsViewModel(Path.Combine(dir, "b", "settings.json"), _ => warned++);
+var backupDialogs = new FakeBackupDialogs { Path = backupFile };
+var backups = new BackupService(bMain, bScripts, bSettings, backupDialogs, safetyDir);
+bMain.AddConnectionCommand.Execute(null);
+scriptDialogs.Edit = s => { s.Name = "s1"; s.Text = "ls"; s.Confirm = true; };
+bScripts.AddCommand.Execute(null);
+bSettings.Language = "de";
+backups.Create();
+var content = BackupService.Read(backupFile);
+Check("backup contains everything", content.Connections.Single().Name == "one" && content.Scripts.Single().Confirm && content.Settings!.Language == "de" && content.Folders.Contains("Servers"));
+
+bDialogs.Edit = c => { c.Name = "two"; c.Host = "h2"; c.User = "u"; };
+bMain.AddConnectionCommand.Execute(null);
+scriptDialogs.Edit = s => { s.Name = "s2"; s.Text = "pwd"; };
+bScripts.AddCommand.Execute(null);
+bSettings.Language = "en";
+
+backupDialogs.Mode = RestoreMode.Cancel; backups.Restore();
+Check("cancel changes nothing", bMain.Data.Connections.Count == 2 && !Directory.Exists(safetyDir));
+backupDialogs.Mode = RestoreMode.Add; backups.Restore();
+Check("add keeps what is there", bMain.Data.Connections.Count == 2 && bScripts.Items.Count == 2 && bSettings.Language == "en");
+backupDialogs.Mode = RestoreMode.Replace; backups.Restore();
+Check("replace restores the backup", bMain.Data.Connections.Single().Name == "one" && bScripts.Items.Single().Name == "s1" && bSettings.Language == "de");
+Check("replaced state is saved", new ScriptStore(Path.Combine(dir, "b", "scripts.json")).Load().Scripts.Count == 1
+    && new ConnectionStore(Path.Combine(dir, "b", "connections.json")).Load().Data.Connections.Count == 1);
+var safety = Directory.GetFiles(safetyDir).Single();
+Check("previous state was saved first", BackupService.Read(safety) is { Connections.Count: 2, Scripts.Count: 2 });
+File.WriteAllText(Path.Combine(dir, "wrong.json"), "{ \"Connections\": [] }");
+backupDialogs.Path = Path.Combine(dir, "wrong.json"); backups.Restore();
+Check("other files are not restored", backupDialogs.Warnings == 1 && bMain.Data.Connections.Count == 1);
+backupDialogs.Path = backupFile;
+var noSafety = new BackupService(bMain, bScripts, bSettings, backupDialogs, backupFile); // a file, not a folder
+bMain.AddConnectionCommand.Execute(null); noSafety.Restore();
+Check("no replace without safety copy", backupDialogs.Warnings == 2 && bMain.Data.Connections.Count == 2);
+
 Directory.Delete(dir, true);
 Console.WriteLine($"\n{total - failed}/{total} passed");
 return failed == 0 ? 0 : 1;
@@ -405,4 +483,15 @@ sealed class FakeTarget(string title) : IScriptTarget
     public ConnectionItem Connection { get; set; } = new() { Name = title, Host = title + ".lan", User = "root", Port = 2222 };
     public bool CanRun { get; set; } = true;
     public void Run(string script) => Sent.Add(script);
+}
+
+sealed class FakeBackupDialogs : IBackupDialogs
+{
+    public string? Path;
+    public RestoreMode Mode;
+    public int Warnings;
+    public string? AskBackupSavePath() => Path;
+    public string? AskBackupOpenPath() => Path;
+    public RestoreMode AskRestoreMode(int connections, int scripts) => Mode;
+    public void Warn(string message) => Warnings++;
 }

@@ -28,12 +28,12 @@ public static class FolderTree
     /// <summary>Renames or moves a folder with everything in it. Returns an error message or null.</summary>
     public static string? Relocate(AppData data, string folder, string target)
     {
-        if (Same(folder, ConnectionStore.DefaultFolder)) return "The default folder cannot be renamed or moved.";
+        if (Same(folder, ConnectionStore.DefaultFolder)) return Loc.T("DefaultFolderFixed");
         if (!Same(folder, target))
         {
-            if (IsSameOrBelow(target, folder)) return "A folder cannot be moved into itself.";
+            if (IsSameOrBelow(target, folder)) return Loc.T("FolderIntoItself");
             // Never merge two folders silently.
-            if (data.Folders.Any(f => Same(f, target))) return $"A folder named '{Name(target)}' already exists there.";
+            if (data.Folders.Any(f => Same(f, target))) return Loc.T("FolderExists", Name(target));
         }
         string Replace(string path) => IsSameOrBelow(path, folder) ? target + path[folder.Length..] : path;
         data.Folders = data.Folders.Select(Replace).ToList();

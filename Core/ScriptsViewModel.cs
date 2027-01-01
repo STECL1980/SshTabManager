@@ -34,7 +34,7 @@ public sealed class ScriptsViewModel : Observable
     private readonly Func<IScriptTarget?> _active;
     private readonly Func<IReadOnlyList<IScriptTarget>> _running;
     private ScriptItem? _selected;
-    private string _status = "";
+    private Func<string> _status = () => "";
     private string _search = "";
 
     /// <param name="active">The session in the visible tab, or null if it is not running.</param>
@@ -67,7 +67,43 @@ public sealed class ScriptsViewModel : Observable
     public RelayCommand RunSelectedCommand { get; }
     public RelayCommand ImportCommand { get; }
     public RelayCommand ExportCommand { get; }
-    public string Status { get => _status; set { _status = value; Raise(); } }
+    public string Status => _status();
+
+    private void SetStatus(Func<string> text) { _status = text; Raise(nameof(Status)); }
+
+    /// <summary>Adds a line, for example about one session.</summary>
+    public void AppendStatus(Func<string> line)
+    {
+        var previous = _status;
+        SetStatus(() => previous() + "\n" + line());
+    }
+
+    /// <summary>Called after the language has changed.</summary>
+    public void Relocalize() => Raise(nameof(Status));
+
+    /// <summary>Adds what is missing and returns the number of new scripts.</summary>
+    public int AddFrom(IEnumerable<ScriptItem> source)
+    {
+        var added = ScriptTransfer.Merge(Items, source).Added;
+        if (added.Count == 0) return 0;
+        Search = "";
+        foreach (var item in added) Items.Add(item);
+        Save();
+        return added.Count;
+    }
+
+    /// <summary>Replaces all scripts; false if that could not be saved.</summary>
+    public bool ReplaceWith(IEnumerable<ScriptItem> source)
+    {
+        var scripts = source.Where(s => s is not null && !string.IsNullOrWhiteSpace(s.Name) &&
+                                        !string.IsNullOrWhiteSpace(ScriptText.Clean(s.Text))).ToList();
+        foreach (var script in scripts) script.Text = ScriptText.Clean(script.Text);
+        Selected = null;
+        Search = "";
+        Items.Clear();
+        foreach (var script in scripts) Items.Add(script);
+        return Save();
+    }
 
     /// <summary>The view has to filter its list again.</summary>
     public event Action? FilterChanged;
@@ -101,7 +137,7 @@ public sealed class ScriptsViewModel : Observable
     private void Add()
     {
         var item = new ScriptItem();
-        if (!_dialogs.EditScript(item, "New script")) return;
+        if (!_dialogs.EditScript(item, Loc.T("NewScript"))) return;
         Items.Add(item);
         if (!Matches(item)) Search = "";
         Selected = item;
@@ -112,7 +148,7 @@ public sealed class ScriptsViewModel : Observable
     {
         if (Selected is not { } current) return;
         var copy = current.Clone();
-        if (!_dialogs.EditScript(copy, "Edit script")) return;
+        if (!_dialogs.EditScript(copy, Loc.T("EditScript"))) return;
         var index = Items.IndexOf(current);
         if (index < 0) return;
         if (!Matches(copy)) Search = "";
@@ -123,7 +159,7 @@ public sealed class ScriptsViewModel : Observable
 
     private void Delete()
     {
-        if (Selected is not { } current || !_dialogs.Confirm($"Delete the script '{current.Name}'?")) return;
+        if (Selected is not { } current || !_dialogs.Confirm(Loc.T("AskDeleteScript", current.Name))) return;
         Items.Remove(current);
         Selected = null;
         Save();
@@ -132,7 +168,7 @@ public sealed class ScriptsViewModel : Observable
     private void RunActive()
     {
         if (Selected is not { } script) return;
-        if (_active() is not { } target) { Status = "No running session in the active tab."; return; }
+        if (_active() is not { } target) { SetStatus(() => Loc.T("NoActiveSession")); return; }
         Send(script, [target]);
     }
 
@@ -140,7 +176,7 @@ public sealed class ScriptsViewModel : Observable
     {
         if (Selected is not { } script) return;
         var running = _running();
-        if (running.Count == 0) { Status = "No running session."; return; }
+        if (running.Count == 0) { SetStatus(() => Loc.T("NoRunningSession")); return; }
         var selection = new TargetSelection(running);
         if (!_dialogs.AskTargets(script.Name, selection) || !selection.HasSelection) return;
         Send(script, selection.Selected);
@@ -171,10 +207,9 @@ public sealed class ScriptsViewModel : Observable
         if (script.Confirm && !_dialogs.ConfirmRun(script.Name, Preview(prepared))) return;
 
         prepared.RemoveAll(p => !p.Target.CanRun); // may have ended while a dialog was open
-        if (prepared.Count == 0) { Status = "The session has ended. Nothing was sent."; return; }
-        Status = prepared.Count == 1
-            ? $"Sent '{script.Name}' to {prepared[0].Target.Title}."
-            : $"Sent '{script.Name}' to {prepared.Count} session(s).";
+        if (prepared.Count == 0) { SetStatus(() => Loc.T("SessionGone")); return; }
+        var (name, title, count) = (script.Name, prepared[0].Target.Title, prepared.Count);
+        SetStatus(() => count == 1 ? Loc.T("SentToOne", name, title) : Loc.T("SentToMany", name, count));
         foreach (var (target, expanded) in prepared) target.Run(expanded);
     }
 
@@ -192,12 +227,13 @@ public sealed class ScriptsViewModel : Observable
             if (added.Count > 0) Search = "";
             foreach (var item in added) Items.Add(item);
             if (added.Count > 0 && !Save()) return;
-            Status = $"Imported {added.Count} script(s), {duplicates} duplicate(s), {invalid} invalid." +
-                     (added.Count > 0 ? " Check imported scripts before running them." : "");
+            var count = added.Count;
+            SetStatus(() => Loc.T("ScriptImportResult", count, duplicates, invalid) +
+                            (count > 0 ? " " + Loc.T("CheckImported") : ""));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            _dialogs.Warn($"Import failed:\n{ex.Message}");
+            _dialogs.Warn(Loc.T("ImportFailed", ex.Message));
         }
     }
 
@@ -207,11 +243,12 @@ public sealed class ScriptsViewModel : Observable
         try
         {
             ScriptTransfer.Export(Items, path);
-            Status = $"Exported {Items.Count} script(s)";
+            var count = Items.Count;
+            SetStatus(() => Loc.T("ExportedScripts", count));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            _dialogs.Warn($"Export failed:\n{ex.Message}");
+            _dialogs.Warn(Loc.T("ExportFailed", ex.Message));
         }
     }
 
@@ -221,13 +258,14 @@ public sealed class ScriptsViewModel : Observable
         try
         {
             _store.Save(Items);
-            Status = $"Saved · {Items.Count} script(s)";
+            var count = Items.Count;
+            SetStatus(() => Loc.T("SavedScripts", count));
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Status = "Scripts NOT saved";
-            _dialogs.Warn($"Could not save the scripts:\n{ex.Message}");
+            SetStatus(() => Loc.T("ScriptsNotSaved"));
+            _dialogs.Warn(Loc.T("ScriptsSaveFailed", ex.Message));
             return false;
         }
     }

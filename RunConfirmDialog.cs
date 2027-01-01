@@ -9,12 +9,12 @@ public sealed class RunConfirmDialog : Window
 {
     public RunConfirmDialog(string scriptName, string preview)
     {
-        Title = $"Run '{scriptName}'?";
+        Title = Loc.T("RunQuestion", scriptName);
         Width = 680; Height = 440; MinWidth = 420; MinHeight = 260;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         SetResourceReference(BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
 
-        var label = new TextBlock { Text = "This will run on the server:", Margin = new Thickness(0, 0, 0, 10) };
+        var label = new TextBlock { Text = Loc.T("WillRun"), Margin = new Thickness(0, 0, 0, 10) };
         var text = new TextBox
         {
             Text = PasteText.ForEditor(preview), IsReadOnly = true,
@@ -25,9 +25,9 @@ public sealed class RunConfirmDialog : Window
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
 
-        var run = new Button { Content = "Run", MinWidth = 90, Margin = new Thickness(3) };
+        var run = new Button { Content = Loc.T("Run"), MinWidth = 90, Margin = new Thickness(3) };
         run.Click += (_, _) => DialogResult = true;
-        var cancel = new Button { Content = "Cancel", IsDefault = true, IsCancel = true, MinWidth = 90, Margin = new Thickness(3) };
+        var cancel = new Button { Content = Loc.T("Cancel"), IsDefault = true, IsCancel = true, MinWidth = 90, Margin = new Thickness(3) };
         var buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,

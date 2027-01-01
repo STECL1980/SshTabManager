@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -11,20 +12,27 @@ using Microsoft.Win32;
 
 namespace SshTabManager;
 
-public partial class MainWindow : Window, IDialogService, IScriptDialogs
+public partial class MainWindow : Window, IDialogService, IScriptDialogs, IBackupDialogs
 {
     private readonly MainViewModel _viewModel;
     private readonly AppPaths _paths;
     private readonly SessionTabs _tabs = new();
     private readonly ScriptsViewModel _scripts;
+    private readonly SettingsViewModel _settings;
+    private readonly BackupService _backup;
+    private Window? _settingsWindow;
     private GridLength _sidebarWidth;
     private GridLength _scriptsWidth = new(320);
 
     public MainWindow()
     {
-        InitializeComponent();
+        // System language until the settings have been read.
+        Loc.Current.Use(Loc.Resolve("system", CultureInfo.CurrentUICulture.TwoLetterISOLanguageName));
         _paths = AppPaths.Resolve(Path.GetDirectoryName(Environment.ProcessPath)!,
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+        _settings = new SettingsViewModel(_paths.SettingsFile, Warn);
+        ApplySettings();
+        InitializeComponent();
         DataContext = _viewModel = new MainViewModel(new ConnectionStore(_paths.ConnectionsFile), this);
         StatusLine.ToolTip = _paths.ConnectionsFile;
         ScriptPanel.DataContext = _scripts = new ScriptsViewModel(new ScriptStore(_paths.ScriptsFile), this,
@@ -33,6 +41,8 @@ public partial class MainWindow : Window, IDialogService, IScriptDialogs
         var scriptView = CollectionViewSource.GetDefaultView(_scripts.Items);
         scriptView.Filter = item => _scripts.Matches((ScriptItem)item);
         _scripts.FilterChanged += scriptView.Refresh;
+        _backup = new BackupService(_viewModel, _scripts, _settings, this, _paths.BackupDirectory);
+        _settings.Changed += () => { ApplySettings(); Relocalize(); };
         TabStrip.ItemsSource = _tabs.Items;
         TabStrip.SetBinding(System.Windows.Controls.Primitives.Selector.SelectedItemProperty,
             new Binding(nameof(SessionTabs.Active)) { Source = _tabs, Mode = BindingMode.TwoWay });
@@ -45,6 +55,62 @@ public partial class MainWindow : Window, IDialogService, IScriptDialogs
             if (_viewModel.LoadWarning is { } warning) Warn(warning);
             if (_scripts.LoadWarning is { } scriptWarning) Warn(scriptWarning);
         };
+    }
+
+    /// <summary>The window that dialogs belong to: the settings window while it is open.</summary>
+    private Window DialogOwner => _settingsWindow ?? this;
+
+    private void ApplySettings()
+    {
+        Loc.Current.Use(Loc.Resolve(_settings.Language, CultureInfo.CurrentUICulture.TwoLetterISOLanguageName));
+#pragma warning disable WPF0001 // ThemeMode is still marked experimental
+        Application.Current.ThemeMode = _settings.Theme switch
+        {
+            "light" => ThemeMode.Light,
+            "dark" => ThemeMode.Dark,
+            _ => ThemeMode.System
+        };
+#pragma warning restore WPF0001
+    }
+
+    // XAML texts follow by themselves; these are built in code.
+    private void Relocalize()
+    {
+        _viewModel.Relocalize();
+        _scripts.Relocalize();
+        _backup.Relocalize();
+        foreach (var tab in _tabs.Items) tab.Relocalize();
+    }
+
+    private void Settings_Click(object sender, RoutedEventArgs e)
+    {
+        var window = new SettingsWindow(_settings, _viewModel, _scripts, _backup) { Owner = this };
+        _settingsWindow = window;
+        try { window.ShowDialog(); }
+        finally { _settingsWindow = null; }
+    }
+
+    public string? AskBackupSavePath()
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = Loc.T("Backup"), Filter = "JSON (*.json)|*.json", DefaultExt = ".json", AddExtension = true,
+            FileName = $"ssh-tabmanager-backup-{DateTime.Now:yyyy-MM-dd}"
+        };
+        return dialog.ShowDialog(DialogOwner) == true ? dialog.FileName : null;
+    }
+
+    public string? AskBackupOpenPath()
+    {
+        var dialog = new OpenFileDialog { Title = Loc.T("RestoreTitle"), Filter = Loc.T("BackupFiles") + " (*.json)|*.json" };
+        return dialog.ShowDialog(DialogOwner) == true ? dialog.FileName : null;
+    }
+
+    public RestoreMode AskRestoreMode(int connections, int scripts)
+    {
+        var dialog = new RestoreDialog(connections, scripts) { Owner = DialogOwner };
+        dialog.ShowDialog();
+        return dialog.Mode;
     }
 
     private void Tree_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e) =>
@@ -145,48 +211,48 @@ public partial class MainWindow : Window, IDialogService, IScriptDialogs
         element is Visual ? VisualTreeHelper.GetParent(element) : LogicalTreeHelper.GetParent(element);
 
     public bool EditConnection(ConnectionItem item, string title) =>
-        new ConnectionDialog(item) { Title = title, Owner = this }.ShowDialog() == true;
+        new ConnectionDialog(item) { Title = title, Owner = DialogOwner }.ShowDialog() == true;
 
     public string? AskFolderName(string title, string currentName)
     {
-        var dialog = new TextEntryWindow(title, "Folder name:", currentName) { Owner = this };
+        var dialog = new TextEntryWindow(title, Loc.T("FolderName"), currentName) { Owner = DialogOwner };
         return dialog.ShowDialog() == true ? dialog.Value : null;
     }
 
     public bool EditScript(ScriptItem item, string title) =>
-        new ScriptDialog(item, title) { Owner = this }.ShowDialog() == true;
+        new ScriptDialog(item, title) { Owner = DialogOwner }.ShowDialog() == true;
 
     public IReadOnlyDictionary<string, string>? AskValues(string scriptName, IReadOnlyList<string> labels)
     {
-        var dialog = new ScriptValuesDialog(scriptName, labels) { Owner = this };
+        var dialog = new ScriptValuesDialog(scriptName, labels) { Owner = DialogOwner };
         return dialog.ShowDialog() == true ? dialog.Values : null;
     }
 
     public string? AskScriptImportPath()
     {
-        var dialog = new OpenFileDialog { Title = "Import scripts", Filter = "Script files (*.json;*.xml)|*.json;*.xml" };
-        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+        var dialog = new OpenFileDialog { Title = Loc.T("ImportScripts"), Filter = Loc.T("ScriptFiles") + " (*.json;*.xml)|*.json;*.xml" };
+        return dialog.ShowDialog(DialogOwner) == true ? dialog.FileName : null;
     }
 
     public string? AskScriptExportPath()
     {
         var dialog = new SaveFileDialog
         {
-            Title = "Export scripts", Filter = TransferFilter,
+            Title = Loc.T("ExportScripts"), Filter = TransferFilter,
             FileName = "ssh-tabmanager-scripts", DefaultExt = ".json", AddExtension = true
         };
-        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+        return dialog.ShowDialog(DialogOwner) == true ? dialog.FileName : null;
     }
 
     public bool AskTargets(string scriptName, TargetSelection selection) =>
-        new TargetsDialog(scriptName, selection) { Owner = this }.ShowDialog() == true;
+        new TargetsDialog(scriptName, selection) { Owner = DialogOwner }.ShowDialog() == true;
 
     public bool ConfirmRun(string scriptName, string preview) =>
-        new RunConfirmDialog(scriptName, preview) { Owner = this }.ShowDialog() == true;
+        new RunConfirmDialog(scriptName, preview) { Owner = DialogOwner }.ShowDialog() == true;
 
-    public bool Confirm(string message) => MessageWindow.Show(this, message, "Confirm", question: true);
+    public bool Confirm(string message) => MessageWindow.Show(DialogOwner, message, Loc.T("Confirm"), question: true);
 
-    public void Warn(string message) => MessageWindow.Show(this, message);
+    public void Warn(string message) => MessageWindow.Show(DialogOwner, message);
 
     private const string TransferFilter = "JSON (*.json)|*.json|XML (*.xml)|*.xml";
 
@@ -194,27 +260,27 @@ public partial class MainWindow : Window, IDialogService, IScriptDialogs
     {
         var dialog = new OpenFileDialog
         {
-            Title = "Import connections",
-            Filter = "Connection files (*.json;*.xml)|*.json;*.xml"
+            Title = Loc.T("ImportConnections"),
+            Filter = Loc.T("ConnectionFiles") + " (*.json;*.xml)|*.json;*.xml"
         };
-        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+        return dialog.ShowDialog(DialogOwner) == true ? dialog.FileName : null;
     }
 
     public string? AskExportPath()
     {
         var dialog = new SaveFileDialog
         {
-            Title = "Export connections", Filter = TransferFilter,
+            Title = Loc.T("ExportConnections"), Filter = TransferFilter,
             FileName = "ssh-tabmanager-connections", DefaultExt = ".json", AddExtension = true
         };
-        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+        return dialog.ShowDialog(DialogOwner) == true ? dialog.FileName : null;
     }
 
     public void OpenTerminal(ConnectionItem item)
     {
         var ssh = SshLocator.Find(Environment.GetFolderPath(Environment.SpecialFolder.System),
             Environment.GetEnvironmentVariable("PATH"), File.Exists);
-        if (ssh is null) { Warn("ssh.exe was not found. Install the Windows OpenSSH Client optional feature."); return; }
+        if (ssh is null) { Warn(Loc.T("SshMissing")); return; }
 
         List<string> arguments;
         try { arguments = SshCommandBuilder.BuildArguments(item); }
@@ -227,9 +293,8 @@ public partial class MainWindow : Window, IDialogService, IScriptDialogs
         view.ShortcutPressed += RunShortcut;
         view.Title = tab.Title;
         view.Connection = item.Clone();
-        view.ScriptHeldBack += result => _scripts.Status += result == "inserted"
-            ? $"\n{view.Title}: full screen program, inserted without Enter."
-            : $"\n{view.Title}: full screen program, not sent.";
+        view.ScriptHeldBack += result => _scripts.AppendStatus(
+            () => Loc.T(result == "inserted" ? "InsertedNoEnter" : "NotSentFullScreen", view.Title));
     }
 
     private void ShowActiveSession()
@@ -245,7 +310,7 @@ public partial class MainWindow : Window, IDialogService, IScriptDialogs
 
     private void CloseTab(SessionTab tab)
     {
-        if (tab.IsRunning && !Confirm($"End the session '{tab.Title}'?")) return;
+        if (tab.IsRunning && !Confirm(Loc.T("EndSession", tab.Title))) return;
         if (!_tabs.Items.Contains(tab)) return;
         var view = (TerminalView)tab.View;
         _tabs.Close(tab);
@@ -296,7 +361,7 @@ public partial class MainWindow : Window, IDialogService, IScriptDialogs
         }
     }
 
-    private void Info_Click(object sender, RoutedEventArgs e) => new InfoWindow { Owner = this }.ShowDialog();
+    private void Info_Click(object sender, RoutedEventArgs e) => new InfoWindow { Owner = DialogOwner }.ShowDialog();
 
     private void ToggleSidebar_Click(object sender, RoutedEventArgs e) => ToggleSidebar();
 
@@ -352,7 +417,7 @@ public partial class MainWindow : Window, IDialogService, IScriptDialogs
     private void OnClosing(object? sender, CancelEventArgs e)
     {
         var running = _tabs.Items.Count(t => t.IsRunning);
-        if (running > 0 && !Confirm($"{running} session(s) are still running. Quit anyway?"))
+        if (running > 0 && !Confirm(Loc.T("QuitRunning", running)))
         {
             e.Cancel = true;
             return;

@@ -24,7 +24,7 @@ public sealed class ConPtySession : IDisposable
     public void Start(string executable, IReadOnlyList<string> arguments, int columns, int rows)
     {
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362))
-            throw new PlatformNotSupportedException("ConPTY requires Windows 10 version 1903 or later.");
+            throw new PlatformNotSupportedException(Loc.T("ConPtyRequired"));
         if (_started || _disposed) throw new InvalidOperationException("The session cannot be started again.");
         _started = true;
 
